@@ -1,0 +1,408 @@
+// Builds the Shoreditch block from scene.json (see build.py).
+// Game mode merges everything per material for speed; export mode keeps one named object per building / prop.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as TX from './textures.js';
+
+export const GROUND = 4.2, FLOOR = 3.3, PAVE = 0.12;
+
+// ------------------------------------------------------------------ small geometry helpers
+const V = THREE.Vector3;
+function shapeOf(pj) {
+  const s = new THREE.Shape(pj.o.map(([x, z]) => new THREE.Vector2(x, -z)));
+  for (const h of pj.h) s.holes.push(new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z))));
+  return s;
+}
+function finish(g, color = 0xffffff) {
+  if (g.index) g = g.toNonIndexed();
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.color) {
+    const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
+  }
+  g.clearGroups();
+  return g;
+}
+function flat(pj, y, uvScale, color) {
+  const g = new THREE.ShapeGeometry(shapeOf(pj), 1);
+  g.rotateX(-Math.PI / 2); g.translate(0, y, 0);
+  const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / uvScale, uv.getY(i) / uvScale);
+  return finish(g, color);
+}
+// quads from a flat list of [x,y,z,u,v] corner tuples (a,b,c,d anticlockwise seen from the front)
+class Quads {
+  constructor() { this.p = []; this.u = []; this.c = []; }
+  quad(a, b, c, d, col = [1, 1, 1]) {
+    for (const v of [a, b, c, a, c, d]) { this.p.push(v[0], v[1], v[2]); this.u.push(v[3], v[4]); this.c.push(...col); }
+  }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.computeVertexNormals(); return g;
+  }
+  get empty() { return this.p.length === 0; }
+}
+function pip(rings, x, z) {
+  let inside = false;
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, zi] = r[i], [xj, zj] = r[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function placed(proto, x, y, z, rotY = 0, s = 1) {
+  const g = proto.clone(); if (s !== 1) g.scale(s, s, s); g.rotateY(rotY); g.translate(x, y, z); return g;
+}
+const tinted = (hex, f, hueShift = 0) => { const c = new THREE.Color(hex); c.offsetHSL(hueShift, 0, 0); return c.multiplyScalar(f); };
+
+// ------------------------------------------------------------------ rasters for collision and ground height
+export class Grid {
+  constructor(half, res = 2) {
+    this.half = half; this.res = res; this.n = half * 2 * res;
+    this.cv = document.createElement('canvas'); this.cv.width = this.cv.height = this.n;
+    this.g = this.cv.getContext('2d'); this.g.imageSmoothingEnabled = false;
+  }
+  tx(x) { return (x + this.half) * this.res; }
+  path(rings) { const g = this.g; g.beginPath(); for (const r of rings) { r.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, this.tx(x), this.tx(z))); g.closePath(); } }
+  fillPoly(rings, style) { this.g.fillStyle = style; this.path(rings); this.g.fill('evenodd'); }
+  line(pts, w, style) { const g = this.g; g.strokeStyle = style; g.lineWidth = w * this.res; g.lineCap = 'round'; g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, this.tx(x), this.tx(z))); g.stroke(); }
+  circle(x, z, r, style) { this.g.fillStyle = style; this.g.beginPath(); this.g.arc(this.tx(x), this.tx(z), Math.max(1, r * this.res), 0, 7); this.g.fill(); }
+  bake() { this.data = this.g.getImageData(0, 0, this.n, this.n).data; }
+  at(x, z) {
+    const i = Math.floor(this.tx(x)), j = Math.floor(this.tx(z));
+    if (i < 0 || j < 0 || i >= this.n || j >= this.n) return null;
+    const o = (j * this.n + i) * 4; return this.data.subarray(o, o + 4);
+  }
+}
+
+// ------------------------------------------------------------------ the world
+export function buildWorld(S, { perObject = false } = {}) {
+  const root = new THREE.Group(); root.name = 'Shoreditch_EC2A';
+  const mats = {}, buckets = new Map();
+  const std = (key, o) => (mats[key] ||= Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: true, ...o }), { name: key }));
+
+  // grids: ground (roads black, pavement white) and solids (red = top height in m, alpha = solid)
+  const ground = new Grid(S.half, 2), solid = new Grid(S.half, 2);
+  ground.g.fillStyle = '#fff'; ground.g.fillRect(0, 0, ground.n, ground.n);
+  for (const r of S.roads) ground.fillPoly([r.o, ...r.h], '#000');
+  for (const r of S.grass) ground.fillPoly([r.o, ...r.h], '#0f0');
+  ground.bake();
+  const onRoad = (x, z) => { const p = ground.at(x, z); return p && p[0] < 128 && p[1] < 128; };
+  const solids = [];
+  const addSolidPoly = (rings, top) => { solids.push({ t: 'p', rings, top }); };
+  const addSolidCircle = (x, z, r, top) => solids.push({ t: 'c', x, z, r, top });
+  const addSolidLine = (l, w, top) => solids.push({ t: 'l', l, w, top });
+
+  function add(key, mat, geo, name) {
+    if (perObject && name) { const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = m.receiveShadow = true; root.add(m); return; }
+    if (!buckets.has(key)) buckets.set(key, { mat, geos: [], name: name ? key : key });
+    buckets.get(key).geos.push(geo);
+  }
+  function addMulti(name, parts) { // [{key, mat, geo}] -> one object with material groups (export) or into buckets
+    if (!perObject) { for (const p of parts) add(p.key, p.mat, p.geo); return; }
+    const m = new THREE.Mesh(mergeGeometries(parts.map((p) => p.geo), true), parts.map((p) => p.mat));
+    m.name = name; m.castShadow = m.receiveShadow = true; root.add(m);
+  }
+
+  // ---------------- materials
+  const STY = ['redbrick', 'stock', 'darkbrick', 'render', 'stone', 'concrete', 'modern', 'glass', 'kiosk'];
+  for (const s of STY) {
+    std('wall_' + s, { map: TX.facadeTexture(s), roughness: s === 'glass' ? 0.25 : s === 'modern' ? 0.5 : 0.92, metalness: s === 'glass' ? 0.35 : 0 });
+    std('shop_' + s, { map: TX.shopTexture(s), roughness: 0.55 });
+  }
+  std('roof', { map: TX.roofTexture() });
+  std('road', { map: TX.asphaltTexture(), roughness: 0.95 });
+  std('pave', { map: TX.paveTexture() });
+  std('kerb', { map: TX.kerbTexture() });
+  std('setts', { map: TX.settsTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  std('grass', { map: TX.grassTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  std('turf', { map: TX.turfTexture(), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  std('dirt', { color: 0x8a7a63, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  std('paint', { roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  std('brick', { map: TX.brickTexture(), side: THREE.DoubleSide });
+  std('steel', { color: 0x3d4a52, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
+  std('ballast', { color: 0x6b655d, side: THREE.DoubleSide });
+  std('railing', { map: TX.railingTexture(), alphaTest: 0.5, transparent: false, side: THREE.DoubleSide, roughness: 0.5 });
+  std('hoarding', { map: TX.hoardingTexture(), side: THREE.DoubleSide });
+  std('props', { roughness: 0.6 });
+
+  // ---------------- ground layers
+  const kerbMat = mats.kerb, paveMat = mats.pave;
+  S.pave.forEach((pj, i) => {
+    const g = new THREE.ExtrudeGeometry(shapeOf(pj), { depth: PAVE, bevelEnabled: false, curveSegments: 1 });
+    g.rotateX(-Math.PI / 2);
+    const [g0, g1] = [0, 1].map((gi) => {
+      const grps = g.groups.filter((x) => x.materialIndex === gi); if (!grps.length) return null;
+      const sub = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'uv']) {
+        const a = g.attributes[k], out = [];
+        for (const grp of grps) out.push(...a.array.slice(grp.start * a.itemSize, (grp.start + grp.count) * a.itemSize));
+        sub.setAttribute(k, new THREE.Float32BufferAttribute(out, a.itemSize));
+      }
+      const uv = sub.attributes.uv, sc = gi === 0 ? 4.8 : 3.6;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) / sc, gi === 0 ? uv.getY(k) / sc : uv.getY(k));
+      return finish(sub);
+    });
+    addMulti('Pavement_' + i, [g0 && { key: 'pave', mat: paveMat, geo: g0 }, g1 && { key: 'kerb', mat: kerbMat, geo: g1 }].filter(Boolean));
+  });
+  S.roads.forEach((pj, i) => add('road', mats.road, flat(pj, 0, 8), 'Road_' + i));
+  S.plaza.forEach((pj, i) => add('setts', mats.setts, flat(pj, PAVE + 0.004, 3), 'Square_' + i));
+  S.grass.forEach((pj, i) => add('grass', mats.grass, flat(pj, PAVE + 0.02, 4), 'Grass_' + i));
+  S.pitch.forEach((pj, i) => add('turf', mats.turf, flat(pj, PAVE + 0.02, 6), 'Pitch_' + i));
+  S.site.forEach((pj, i) => add('dirt', mats.dirt, flat(pj, PAVE + 0.01, 6), 'Site_' + i));
+
+  // ---------------- buildings
+  for (const b of S.buildings) {
+    const rings = [b.o, ...b.h];
+    const top = b.t + (b.t < 60 ? 0.9 : 0), base = b.b;
+    const glassy = b.s === 'glass' || b.s === 'modern';
+    const f = 0.84 + b.tint * 0.3, col = tinted(0xffffff, f, (b.tint - 0.5) * 0.02).toArray();
+    const up = new Quads(), shop = new Quads();
+    const shopTop = b.shop && base === 0 ? Math.min(GROUND, top) : base;
+    for (const r of rings) for (let i = 0; i < r.length; i++) {
+      let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
+      const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      const nx = -(bz - az) / L, nz = (bx - ax) / L;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (pip(rings, mx + nx * 0.05, mz + nz * 0.05)) { [ax, az, bx, bz] = [bx, bz, ax, az]; } // keep the face pointing out
+      const nb = glassy ? L / 3.2 : Math.max(1, Math.round(L / 3.2));
+      const vOf = (y) => (glassy ? y / FLOOR : (y - GROUND) / FLOOR);
+      if (shopTop > base) shop.quad([ax, base, az, 0, 0], [bx, base, bz, nb, 0], [bx, shopTop, bz, nb, 1], [ax, shopTop, az, 0, 1], col);
+      const y0 = Math.max(base, shopTop);
+      if (top > y0) up.quad([ax, y0, az, 0, vOf(y0)], [bx, y0, bz, nb, vOf(y0)], [bx, top, bz, nb, vOf(top)], [ax, top, az, 0, vOf(top)], col);
+    }
+    const parts = [];
+    if (!up.empty) parts.push({ key: 'wall_' + b.s, mat: mats['wall_' + b.s], geo: up.geo() });
+    if (!shop.empty) parts.push({ key: 'shop_' + b.s, mat: mats['shop_' + b.s], geo: shop.geo() });
+    const roof = flat(b, top, 6, tinted(0xffffff, 0.8 + b.tint * 0.35).getHex()); parts.push({ key: 'roof', mat: mats.roof, geo: roof });
+    if (base > 0) { const u = flat(b, base, 6, 0x777777); u.scale(1, 1, 1); const idx = u.attributes.position; for (let k = 0; k < idx.count; k += 3) { const t = [idx.getX(k + 1), idx.getY(k + 1), idx.getZ(k + 1)]; idx.setXYZ(k + 1, idx.getX(k + 2), idx.getY(k + 2), idx.getZ(k + 2)); idx.setXYZ(k + 2, ...t); } u.computeVertexNormals(); parts.push({ key: 'roof', mat: mats.roof, geo: u }); }
+    // rooftop plant on bigger flat roofs
+    const area = Math.abs(b.o.reduce((s, [x, z], i) => { const [x2, z2] = b.o[(i + 1) % b.o.length]; return s + x * z2 - x2 * z; }, 0) / 2);
+    if (area > 180 && top < 70) {
+      const cx = b.o.reduce((s, p) => s + p[0], 0) / b.o.length, cz = b.o.reduce((s, p) => s + p[1], 0) / b.o.length;
+      for (const [dx, dz, w, h, d] of [[0, 0, 3.2, 1.8, 2.2], [3.5, -1.5, 1.6, 1.2, 1.6]].slice(0, area > 400 ? 2 : 1)) {
+        if (!pip(rings, cx + dx, cz + dz) || !pip(rings, cx + dx + w, cz + dz) || !pip(rings, cx + dx - w, cz + dz)) continue;
+        const bx = finish(new THREE.BoxGeometry(w, h, d), 0x9a9893); bx.translate(cx + dx, top + h / 2, cz + dz);
+        parts.push({ key: 'props', mat: mats.props, geo: bx });
+      }
+    }
+    addMulti(b.n ? `Building_${b.n.replace(/[^\w]+/g, '_')}_${b.id}` : `Building_${b.id}`, parts);
+    if (base < 2) addSolidPoly(rings, top);
+  }
+
+  // ---------------- road markings
+  const paint = new Quads();
+  const WHITE = [0.95, 0.95, 0.92], YEL = [0.96, 0.78, 0.12], RED = [0.78, 0.12, 0.12];
+  function ribbon(pts, off, w, color, dash = null, y = 0.012) {
+    let carry = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      const L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue;
+      const dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
+      const seg = (t0, t1) => {
+        const p = (t, s) => [ax + dx * t + nx * (off + s), y, az + dz * t + nz * (off + s), t, s];
+        paint.quad(p(t0, -w / 2), p(t0, w / 2), p(t1, w / 2), p(t1, -w / 2), color);
+      };
+      if (!dash) { seg(0, L); continue; }
+      const [on, gap] = dash, per = on + gap;
+      for (let t = -carry; t < L; t += per) if (t + on > 0) seg(Math.max(0, t), Math.min(L, t + on));
+      carry = (carry + L) % per;
+    }
+  }
+  for (const l of S.centre) ribbon(l, 0, 0.11, WHITE, [3, 6]);
+  for (const l of S.yellow) { ribbon(l, -0.075, 0.07, YEL); ribbon(l, 0.075, 0.07, YEL); }
+  for (const l of S.red) { ribbon(l, -0.075, 0.07, RED); ribbon(l, 0.075, 0.07, RED); }
+  const beacons = [];
+  for (const c of S.crossings) {
+    const dx = Math.cos(c.a), dz = Math.sin(c.a), nx = -dz, nz = dx;
+    const P = (al, ac) => [c.x + dx * al + nx * ac, c.z + dz * al + nz * ac];
+    if (c.zebra) {
+      for (let s = -c.R + 0.25; s < c.L - 0.4; s += 1.0) {
+        const a = P(-1.3, s), b = P(1.3, s);
+        ribbon([a, b], 0, 0.5, WHITE, null, 0.013);
+      }
+      beacons.push(P(0, c.L + 0.6), P(0, -c.R - 0.6));
+    } else {
+      for (const al of [-1.3, 1.3]) ribbon([P(al, -c.R + 0.2), P(al, c.L - 0.2)], 0, 0.14, WHITE, [0.35, 0.35], 0.013);
+    }
+  }
+  if (!paint.empty) add('paint', mats.paint, paint.geo(), 'Road_markings');
+
+  // ---------------- railway viaduct
+  for (const [vi, v] of S.viaducts.entries()) {
+    const W = v.ab ? 7.5 : 9.6, yb = 5.6, yt = 7.3, yp = 8.3;
+    const pts = v.l; const q = { brick: new Quads(), steel: new Quads(), top: new Quads() };
+    let run = 0, nextPier = 4;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+      const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      const dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx, h = W / 2;
+      const overRoad = onRoad((ax + bx) / 2 + nx * 2, (az + bz) / 2 + nz * 2) || onRoad((ax + bx) / 2 - nx * 2, (az + bz) / 2 - nz * 2) || onRoad((ax + bx) / 2, (az + bz) / 2);
+      const side = overRoad ? q.steel : q.brick;
+      const A = (s, y, u) => [ax + nx * s, y, az + nz * s, u, y / 2.13], B = (s, y, u) => [bx + nx * s, y, bz + nz * s, u, y / 2.13];
+      const u0 = run / 2.13, u1 = (run + L) / 2.13;
+      side.quad(B(h, yb, u1), A(h, yb, u0), A(h, yp, u0), B(h, yp, u1));          // left outer face
+      side.quad(A(-h, yb, u0), B(-h, yb, u1), B(-h, yp, u1), A(-h, yp, u0));      // right outer face
+      side.quad([ax + nx * h, yb, az + nz * h, u0, 0], [bx + nx * h, yb, bz + nz * h, u1, 0], [bx - nx * h, yb, bz - nz * h, u1, W / 2.13], [ax - nx * h, yb, az - nz * h, u0, W / 2.13]); // soffit
+      side.quad(A(h - 0.4, yt, u0), A(h - 0.4, yp, u0), B(h - 0.4, yp, u1), B(h - 0.4, yt, u1)); // parapet inner faces
+      side.quad(B(-h + 0.4, yt, u1), B(-h + 0.4, yp, u1), A(-h + 0.4, yp, u0), A(-h + 0.4, yt, u0));
+      side.quad(A(h, yp, u0), A(h - 0.4, yp, u0), B(h - 0.4, yp, u1), B(h, yp, u1));
+      side.quad(B(-h, yp, u1), B(-h + 0.4, yp, u1), A(-h + 0.4, yp, u0), A(-h, yp, u0));
+      q.top.quad(B(h - 0.4, yt, u1), A(h - 0.4, yt, u0), A(-h + 0.4, yt, u0), B(-h + 0.4, yt, u1), v.ab ? [0.45, 0.55, 0.3] : [1, 1, 1]);
+      // piers, skipped where a road runs under
+      while (nextPier < run + L) {
+        const t = nextPier - run, px = ax + dx * t, pz = az + dz * t;
+        if (!onRoad(px, pz) && !onRoad(px + nx * h, pz + nz * h) && !onRoad(px - nx * h, pz - nz * h)) {
+          const pg = finish(new THREE.BoxGeometry(1.4, yb, W - 0.2)); const uv = pg.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k) * 2.6);
+          pg.rotateY(-Math.atan2(dz, dx)); pg.translate(px, yb / 2, pz); add('brick', mats.brick, pg);
+          const c = [[-0.7, -h], [0.7, -h], [0.7, h], [-0.7, h]].map(([a, s]) => [px + dx * a + nx * s, pz + dz * a + nz * s]);
+          addSolidPoly([c], yb);
+        }
+        nextPier += 9.5;
+      }
+      if (!v.ab) for (const off of [-2.62, -1.18, 1.18, 2.62]) {
+        const r = new Quads(); const Ar = (s, y) => [ax + nx * s, y, az + nz * s, 0, 0], Br = (s, y) => [bx + nx * s, y, bz + nz * s, 0, 0];
+        r.quad(Br(off + 0.04, yt + 0.16), Ar(off + 0.04, yt + 0.16), Ar(off - 0.04, yt + 0.16), Br(off - 0.04, yt + 0.16), [0.55, 0.55, 0.57]);
+        add('steel', mats.steel, r.geo());
+      }
+      run += L;
+    }
+    const parts = [];
+    if (!q.brick.empty) parts.push({ key: 'brick', mat: mats.brick, geo: q.brick.geo() });
+    if (!q.steel.empty) parts.push({ key: 'steel', mat: mats.steel, geo: q.steel.geo() });
+    if (!q.top.empty) parts.push({ key: 'ballast', mat: mats.ballast, geo: q.top.geo() });
+    addMulti((v.ab ? 'Disused_viaduct_' : 'Overground_viaduct_') + vi, parts);
+  }
+  for (const [ri, v] of S.rail.entries()) {
+    const q = new Quads();
+    for (let i = 0; i < v.l.length - 1; i++) {
+      const [ax, az] = v.l[i], [bx, bz] = v.l[i + 1]; const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      const nx = -(bz - az) / L, nz = (bx - ax) / L, A = (s) => [ax + nx * s, PAVE + 0.01, az + nz * s, 0, 0], B = (s) => [bx + nx * s, PAVE + 0.01, bz + nz * s, 0, 0];
+      q.quad(B(2.2), A(2.2), A(-2.2), B(-2.2));
+    }
+    if (!q.empty) add('ballast', mats.ballast, q.geo(), 'Railway_' + ri);
+  }
+
+  // ---------------- walls, fences, hoardings
+  for (const [bi, b] of S.barriers.entries()) {
+    const q = new Quads(); const h = b.h || (b.k === 'wall' ? 2.0 : b.k === 'hoarding' ? 2.4 : 1.8);
+    const th = b.k === 'wall' ? 0.15 : 0.04; let run = 0;
+    const uS = b.k === 'wall' ? 2.13 : b.k === 'hoarding' ? 4 : 0.8, vS = b.k === 'wall' ? 2.13 : h;
+    for (let i = 0; i < b.l.length - 1; i++) {
+      const [ax, az] = b.l[i], [bx, bz] = b.l[i + 1]; const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      const nx = -(bz - az) / L, nz = (bx - ax) / L, y0 = PAVE;
+      const A = (s, y, u) => [ax + nx * s, y, az + nz * s, u, (y - y0) / vS], B = (s, y, u) => [bx + nx * s, y, bz + nz * s, u, (y - y0) / vS];
+      const u0 = run / uS, u1 = (run + L) / uS;
+      q.quad(B(th, y0, u1), A(th, y0, u0), A(th, y0 + h, u0), B(th, y0 + h, u1));
+      q.quad(A(-th, y0, u0), B(-th, y0, u1), B(-th, y0 + h, u1), A(-th, y0 + h, u0));
+      if (b.k === 'wall') q.quad(A(th, y0 + h, u0), A(-th, y0 + h, u0), B(-th, y0 + h, u1), B(th, y0 + h, u1));
+      run += L;
+    }
+    if (q.empty) continue;
+    const key = b.k === 'wall' ? 'brick' : b.k === 'hoarding' ? 'hoarding' : 'railing';
+    add(key, mats[key], q.geo(), (b.k === 'wall' ? 'Wall_' : b.k === 'hoarding' ? 'Hoarding_' : 'Railings_') + bi);
+    addSolidLine(b.l, Math.max(0.3, th * 2), h);
+  }
+
+  // ---------------- street furniture
+  const P = protos();
+  const prop = (kind, geo, name) => add('props', mats.props, geo, name);
+  let pc = 0;
+  for (const p of S.props) {
+    const a = -(p.a || 0);
+    if (p.k === 'tree') {
+      const s = 0.8 + (p.v / 100) * 0.55;
+      prop('tree', placed(P.tree[p.v % P.tree.length], p.x, PAVE, p.z, p.v, s), 'Tree_' + pc++); addSolidCircle(p.x, p.z, 0.3, 3);
+    } else if (p.k === 'lamp') { prop('lamp', placed(P.lamp, p.x, PAVE, p.z, a), 'Lamp_' + pc++); addSolidCircle(p.x, p.z, 0.15, 6); }
+    else if (p.k === 'bench') { prop('bench', placed(P.bench, p.x, PAVE, p.z, a), 'Bench_' + pc++); addSolidCircle(p.x, p.z, 0.5, 0.9); }
+    else if (p.k === 'bikes') { prop('bikes', placed(P.bikes, p.x, PAVE, p.z, a), 'Bike_stands_' + pc++); addSolidCircle(p.x, p.z, 0.6, 0.9); }
+    else if (p.k === 'postbox') { prop('postbox', placed(P.postbox, p.x, PAVE, p.z, a), 'Postbox_' + pc++); addSolidCircle(p.x, p.z, 0.3, 1.5); }
+    else if (p.k === 'phonebox') { prop('phonebox', placed(P.phonebox, p.x, PAVE, p.z, a), 'Phonebox_' + pc++); addSolidCircle(p.x, p.z, 0.6, 2.6); }
+    else if (p.k === 'signal') { prop('signal', placed(P.signal, p.x, PAVE, p.z, a), 'Traffic_light_' + pc++); addSolidCircle(p.x, p.z, 0.12, 3.3); }
+  }
+  for (const [x, z] of beacons) {
+    if (onRoad(x, z)) continue;
+    prop('beacon', placed(P.beacon, x, PAVE, z), 'Belisha_beacon_' + pc++); addSolidCircle(x, z, 0.12, 2.7);
+  }
+
+  // ---------------- signs: street names and shop fascias, sharing one text atlas
+  const entries = [
+    ...S.signs.map((s) => ({ kind: 'street', text: s.t, aspect: 1.5 / 0.36, s })),
+    ...S.fascias.map((f) => ({ kind: 'fascia', text: f.t, h: f.h, aspect: f.w / 0.62, s: f })),
+  ];
+  const atlas = TX.textAtlas(entries);
+  std('text', { map: atlas, roughness: 0.6, vertexColors: false });
+  function panel(q, cx, cy, cz, nx, nz, w, h, uv) {
+    const rx = nz, rz = -nx, [u0, v0, u1, v1] = uv;
+    q.quad([cx - rx * w / 2, cy - h / 2, cz - rz * w / 2, u0, v0], [cx + rx * w / 2, cy - h / 2, cz + rz * w / 2, u1, v0],
+      [cx + rx * w / 2, cy + h / 2, cz + rz * w / 2, u1, v1], [cx - rx * w / 2, cy + h / 2, cz - rz * w / 2, u0, v1]);
+  }
+  entries.forEach((e, i) => {
+    const q = new Quads(), s = e.s;
+    if (e.kind === 'street') {
+      const nx = -Math.sin(s.a), nz = Math.cos(s.a), y = PAVE + 1.15;
+      panel(q, s.x + nx * 0.03, y, s.z + nz * 0.03, nx, nz, 1.5, 0.36, e.uv);
+      panel(q, s.x - nx * 0.03, y, s.z - nz * 0.03, -nx, -nz, 1.5, 0.36, e.uv);
+      const tx = Math.cos(s.a), tz = Math.sin(s.a);
+      const posts = [-0.68, 0.68].map((o) => placed(P.signPost, s.x + tx * o, PAVE, s.z + tz * o));
+      addMulti('Street_sign_' + s.t.replace(/\W+/g, '_') + '_' + i, [{ key: 'text', mat: mats.text, geo: finish(q.geo()) }, ...posts.map((g) => ({ key: 'props', mat: mats.props, geo: g }))]);
+      addSolidCircle(s.x, s.z, 0.5, 1.6);
+    } else {
+      const nx = Math.cos(s.a), nz = Math.sin(s.a);
+      panel(q, s.x + nx * 0.1, GROUND - 0.42, s.z + nz * 0.1, nx, nz, s.w, 0.62, e.uv);
+      add('text', mats.text, finish(q.geo()), 'Shop_sign_' + s.t.replace(/\W+/g, '_'));
+    }
+  });
+
+  // ---------------- flush buckets
+  for (const [key, b] of buckets) {
+    const m = new THREE.Mesh(mergeGeometries(b.geos, false), b.mat);
+    m.name = key; m.castShadow = !['road', 'pave', 'setts', 'grass', 'turf', 'dirt', 'paint', 'kerb'].includes(key); m.receiveShadow = true;
+    root.add(m);
+  }
+
+  // rasterise everything solid: red = top height (m), alpha = blocked
+  for (const o of solids) {
+    const st = `rgb(${Math.min(255, Math.round(o.top))},255,0)`;
+    if (o.t === 'p') solid.fillPoly(o.rings, st); else if (o.t === 'c') solid.circle(o.x, o.z, o.r, st); else solid.line(o.l, o.w, st);
+  }
+  solid.bake();
+
+  return { root, mats, ground, solid, onRoad, solids, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
+}
+
+// ------------------------------------------------------------------ prop prototypes (vertex coloured)
+function protos() {
+  const C = (g, col) => finish(g, col);
+  const merge = (...gs) => mergeGeometries(gs, false);
+  const cyl = (r, h, col, seg = 8, r2 = r) => { const g = C(new THREE.CylinderGeometry(r2, r, h, seg), col); g.translate(0, h / 2, 0); return g; };
+  const box = (w, h, d, col, x = 0, y = 0, z = 0) => { const g = C(new THREE.BoxGeometry(w, h, d), col); g.translate(x, y + h / 2, z); return g; };
+  const ball = (r, col, x, y, z, det = 1) => { const g = C(new THREE.IcosahedronGeometry(r, det), col); g.translate(x, y, z); return g; };
+
+  const tree = [0, 1, 2].map((k) => {
+    const greens = [0x4f7a32, 0x5c8a3a, 0x46702c, 0x6b9442];
+    const parts = [cyl(0.2, 3.6, 0x77705f, 7, 0.14)];
+    const blobs = [[0, 5.2, 0, 2.3], [1.2, 4.6, 0.6, 1.6], [-1.1, 4.8, -0.5, 1.7], [0.3, 6.3, -0.4, 1.5], [-0.4, 4.3, 1.1, 1.4]];
+    blobs.forEach(([x, y, z, r], i) => parts.push(ball(r * (1 - k * 0.08), greens[(i + k) % 4], x * (1 + k * 0.1), y, z)));
+    return merge(...parts);
+  });
+  const lamp = merge(cyl(0.09, 6.2, 0x2b2e31, 8, 0.06), box(1.1, 0.08, 0.08, 0x2b2e31, 0.55, 6.05), box(0.55, 0.14, 0.26, 0x2b2e31, 1.15, 5.95), box(0.5, 0.02, 0.22, 0xfff2cf, 1.15, 5.93));
+  const bench = merge(box(1.8, 0.06, 0.45, 0x7a5434, 0, 0.42), box(1.8, 0.4, 0.05, 0x7a5434, 0, 0.55, -0.24), box(0.06, 0.42, 0.45, 0x26282a, -0.8), box(0.06, 0.42, 0.45, 0x26282a, 0.8));
+  bench.rotateY(-Math.PI / 2); // seat faces +x (towards the road)
+  const stand = () => merge(box(0.05, 0.8, 0.05, 0xb9bcbf, -0.35), box(0.05, 0.8, 0.05, 0xb9bcbf, 0.35), box(0.75, 0.05, 0.05, 0xb9bcbf, 0, 0.78));
+  const bikes = merge(...[-1, 0, 1].map((k) => { const s = stand(); s.translate(0, 0, k * 1.0); return s; }));
+  const postbox = merge(box(0.5, 0.08, 0.5, 0x1a1a1a), cyl(0.27, 1.35, 0xc8102e, 16), ball(0.29, 0xc8102e, 0, 1.38, 0, 2), box(0.2, 0.04, 0.05, 0x111111, 0, 1.12, 0.26));
+  postbox.rotateY(Math.PI / 2);
+  const phonebox = merge(box(0.95, 0.15, 0.95, 0xb3141b), box(0.9, 2.3, 0.9, 0xc8141e, 0, 0.15),
+    ...[[0, 0.47], [0, -0.47], [0.47, 0], [-0.47, 0]].map(([x, z]) => box(x ? 0.02 : 0.64, 1.35, x ? 0.64 : 0.02, 0x2a333a, x, 0.75, z)),
+    box(1.0, 0.18, 1.0, 0xf2f2f2, 0, 2.3), box(1.04, 0.22, 1.04, 0xc8141e, 0, 2.48));
+  const signal = merge(cyl(0.07, 3.2, 0x26282b), box(0.28, 0.9, 0.24, 0x151515, 0.06, 2.3), ball(0.08, 0xd22, 0.19, 3.0, 0, 1), ball(0.08, 0xe9a400, 0.19, 2.75, 0, 1), ball(0.08, 0x1c9e4b, 0.19, 2.5, 0, 1));
+  const beacon = merge(...[0, 1, 2, 3, 4, 5].map((k) => { const g = cyl(0.06, 0.4, k % 2 ? 0x111111 : 0xf2f2f2); g.translate(0, k * 0.4, 0); return g; }), ball(0.17, 0xff9a1a, 0, 2.6, 0, 2));
+  const signPost = cyl(0.04, 1.4, 0x2b2e31, 6);
+  return { tree, lamp, bench, bikes, postbox, phonebox, signal, beacon, signPost };
+}

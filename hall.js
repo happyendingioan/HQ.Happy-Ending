@@ -510,7 +510,9 @@ function buildHall(){
 
   /* ---------- walking about and looking around ---------- */
   const START = office.spawn;
-  const player = { x: START.x, z: START.z, heading: 0 };
+  // back in from the street: just inside the glass doors, facing into reception
+  const fromStreet = (() => { try{ const v = sessionStorage.getItem('hq-back-from-street') === '1'; sessionStorage.removeItem('hq-back-from-street'); return v; }catch(e){ return false; } })();
+  const player = fromStreet && office.glassIn ? { ...office.glassIn } : { x: START.x, z: START.z, heading: 0 };
   let look = { yaw: 0, pitch: 0 }, target = { yaw: 0, pitch: 0 }, walking = 0;
   let mode = 'idle';      // idle | knocking | waiting | entering   (your knock)
   let activity = null;    // null | 'tv' | 'arcade'                  (what you're doing while you wait)

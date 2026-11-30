@@ -620,7 +620,11 @@ export function makeLobby(ctx){
       else if(th === 'board') openBoard();
       else if(th === 'fax') openFax();
       else if(th && handlers[th]) handlers[th]();
-      else if(th === 'exit') say(pickOne(['Nice try. Nobody leaves before the meeting.', 'Locked. Ross has the only key.', "It's raining out there anyway."]), 2600);
+      else if(th === 'exit'){ // out through the glass doors onto the street (street/, the blocks round the office)
+        say('Popping out for some air…', 1500);
+        try{ sessionStorage.setItem('hq-room-hash', location.hash || ''); }catch(e){}
+        setTimeout(() => { location.href = 'street/'; }, 700);
+      }
       else if(th && typeof th === 'string' && th.startsWith('seat:')) sit(+th.slice(5));
       else if(th && th.kind) openPiece(th);
     },

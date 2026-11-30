@@ -694,6 +694,7 @@ export function buildOffice(ctx){
         // the gaps on the long shelves where things you can knock off go (hallgame.js): x, z on the wall, ry faces out of it, levels: board heights
     shelves: shelfSpots,
     lights: spots, // the spotlights (hall.js turns on the shadows)
+    glassIn: { x: RECEPTION.x0 + 1.2, z: (GLASS.z0 + GLASS.z1) / 2, heading: -Math.PI / 2 }, // just inside the street doors, facing in (coming back from street/)
     bounds: { x0: ROOM.x0 + .1, x1: ROOM.x1 - .1, z0: .1, z1: ROOM.z1 - .1 },
     // something lying about to jump over (no more than that)
     obstacles: [{ kind: 'bucket', x: 17.3, z: 3.0, w: .34, d: .34, h: .3 }],

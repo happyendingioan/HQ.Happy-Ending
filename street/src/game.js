@@ -1,0 +1,420 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildWorld, PAVE } from './world.js';
+import { textBillboard } from './textures.js';
+import { loadPeople, makePerson, animatePerson, PEOPLE, psx } from './people.js';
+import { randomLook } from './looks.js';
+
+const $ = (s) => document.querySelector(s);
+// everything the page needs is inlined into index.html (so phone viewers that can't fetch side files still work)
+export async function getJSON(name, raw = false) {
+  const el = document.querySelector(`script[data-file="${name}"]`);
+  const text = el ? el.textContent : await (await fetch(name)).text();
+  return raw ? text : JSON.parse(text);
+}
+window.__getJSON = getJSON;
+const status = (t) => { const el = $('#loading p'); if (el) el.textContent = t; };
+const touch = matchMedia('(pointer: coarse)').matches;
+
+const BASE = document.documentElement.dataset.models || 'models/';
+const peopleP = loadPeople(BASE);
+const ownP = loadOwn();
+const S = await getJSON(document.documentElement.dataset.scene || 'scene.json');
+status('Building the streets…');
+await new Promise((r) => setTimeout(r, 30));
+
+// ------------------------------------------------------------------ renderer, scene, light
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.25 : 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const HORIZON = new THREE.Color(0xc9d6df);
+scene.fog = new THREE.Fog(HORIZON, 140, 520);
+scene.background = HORIZON;
+const pm = new THREE.PMREMGenerator(renderer);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.22;
+
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color(0x5d8fc7) }, bot: { value: HORIZON } },
+  vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: 'uniform vec3 top, bot; varying vec3 p; void main(){ gl_FragColor = vec4(mix(bot, top, pow(clamp(p.y*1.6,0.,1.),0.7)),1.); }',
+}));
+scene.add(sky);
+
+// natural daylight: a low-ish afternoon sun from the south-west with real shadows (cascaded, so they stay sharp near you
+// and still reach the far end of the street), and sky light filling the shade
+scene.add(new THREE.HemisphereLight(0xcfe0f7, 0x7a6b5a, 0.95));
+const SUN_DIR = new THREE.Vector3(-0.45, 0.72, 0.53).normalize(); // towards the sun
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2500);
+// one sun, its shadow map following you: 4096 px over 180 m on a computer (about 4 cm a texel), so shadows are crisp
+const SH = touch ? 2048 : 4096, SPAN = 90;
+const sun = new THREE.DirectionalLight(0xfff1dc, 3.1);
+sun.castShadow = true; sun.shadow.mapSize.set(SH, SH);
+Object.assign(sun.shadow.camera, { left: -SPAN, right: SPAN, top: SPAN, bottom: -SPAN, near: 10, far: 700 }); sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.04; sun.shadow.radius = 1.5;
+scene.add(sun, sun.target);
+
+// ------------------------------------------------------------------ the city
+const W = buildWorld(S);
+scene.add(W.root);
+
+// background massing beyond the mapped square, so streets don't end in a void (not part of the export)
+{
+  const g = [], rnd = mulberry(4);
+  for (let x = -560; x <= 560; x += 34) for (let z = -560; z <= 560; z += 34) {
+    if (Math.max(Math.abs(x), Math.abs(z)) < S.half + 22 || rnd() < 0.25) continue;
+    const city = x < 0 && z > 0 && rnd() < 0.18;
+    const h = city ? 60 + rnd() * 120 : 10 + rnd() * 18, w = 18 + rnd() * 10, d = 18 + rnd() * 10;
+    const b = new THREE.BoxGeometry(w, h, d); b.translate(x + rnd() * 6, h / 2, z + rnd() * 6); g.push(b);
+  }
+  const bg = new THREE.Mesh(mergeGeometries(g), new THREE.MeshStandardMaterial({ color: 0xa9a49c, roughness: 1 }));
+  bg.name = 'background'; bg.castShadow = bg.receiveShadow = true; scene.add(bg);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 1 }));
+  plane.rotation.x = -Math.PI / 2; plane.position.y = -0.02; plane.receiveShadow = true; scene.add(plane);
+}
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// ------------------------------------------------------------------ office marker
+const HOME = findFree(0, 0);
+const marker = new THREE.Group();
+{
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0xffb300, emissiveIntensity: 0.6, roughness: 0.4 });
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), mat); gem.scale.y = 1.4; gem.position.y = 2.7; gem.name = 'gem';
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.2, 40), new THREE.MeshBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.65, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = PAVE + 0.03;
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: textBillboard('HAPPY ENDING HQ'), depthTest: false }));
+  label.scale.set(2.6, 0.65, 1); label.position.y = 3.75; label.renderOrder = 10;
+  marker.add(gem, ring, label); marker.position.set(HOME.x, 0, HOME.z); scene.add(marker);
+}
+function findFree(x0, z0) {
+  for (let r = 0; r < 40; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) {
+    const x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
+    if (!blocked(x, z, PAVE) && !W.onRoad(x, z)) return { x, z };
+  }
+  return { x: x0, z: z0 };
+}
+
+// ------------------------------------------------------------------ people: you, and a few passers-by (the meeting room's characters)
+status('Getting dressed…');
+const kits = await peopleP;
+// you: your own character from the office (the same model and 90s outfit you picked there), if this browser has been in;
+// C cycles through the ten casual characters as well
+const own = await ownP;
+let pick = own ? -1 : 1; try { const v = localStorage.getItem('shoreditch.char'); if (v !== null && +v >= (own ? -1 : 0) && +v < kits.length) pick = +v; } catch {}
+let me = makeMe(); scene.add(me.root);
+function makeMe() {
+  if (pick < 0 && own) {
+    const ch = own.make();
+    return { root: ch.root, update: (sp, dt) => own.C.animate(ch, { sitting: false, talking: false, walking: sp > 0.35, walkSpeed: Math.max(0.6, sp), pointing: false, yaw: 0, nod: 0 }, dt) };
+  }
+  const ch = makePerson(kits[pick]);
+  return { root: ch.root, update: (sp, dt) => animatePerson(ch, sp, dt) };
+}
+function changeCharacter() {
+  pick = pick + 1 >= kits.length ? (own ? -1 : 0) : pick + 1; try { localStorage.setItem('shoreditch.char', pick); } catch {}
+  scene.remove(me.root); me = makeMe(); scene.add(me.root);
+  toast(pick < 0 ? 'You, from the office' : PEOPLE[pick].replace(/^(Male|Female)_\d+_/, '').replace(/_/g, ' '));
+}
+async function loadOwn() {
+  try {
+    if (!document.documentElement.dataset.office) return null;
+    const C = await import(/* the office's own character code */ new URL(document.documentElement.dataset.office, document.baseURI).href);
+    const kitsO = await C.loadKits(THREE);
+    let gender = 'man', look = null;
+    try { gender = localStorage.getItem('upbyere-gender') === 'woman' ? 'woman' : 'man'; look = JSON.parse(localStorage.getItem('upbyere-look') || 'null'); } catch {}
+    if (!look || typeof look !== 'object') look = randomLook();
+    const probe = C.makeModelCharacter(kitsO, { id: 'me', gender }, look, psx);
+    const h = new THREE.Box3().setFromObject(probe.root).getSize(new THREE.Vector3()).y; // (sized for the boardroom: match the street)
+    const k = h > 0.5 ? 1.75 / h : 1;
+    return { C, make: () => { const ch = C.makeModelCharacter(kitsO, { id: 'me', gender }, look, psx); ch.root.scale.multiplyScalar(k); ch.root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } }); return ch; } };
+  } catch (e) { console.warn('Office character unavailable', e); return null; }
+}
+const P = { x: HOME.x, z: HOME.z + 2, y: PAVE, vy: 0, heading: Math.PI, speed: 0, grounded: true };
+let moved = false;
+
+// ------------------------------------------------------------------ collision against the solid raster
+function cell(x, z) { const p = W.solid.at(x, z); return p && p[3] > 100 ? p[0] : 0; } // top height or 0
+function blocked(x, z, feet, r = 0.28) {
+  if (Math.abs(x) > S.half - 1 || Math.abs(z) > S.half - 1) return true;
+  for (let a = 0; a < 8; a++) {
+    const t = cell(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r);
+    if (t && t > feet + 0.4) return true;
+  }
+  return !!(cell(x, z) > feet + 0.4);
+}
+function floorAt(x, z, feet) {
+  let g = W.groundHeight(x, z); const t = cell(x, z);
+  if (t && t <= 2.8 && feet >= t - 0.4) g = Math.max(g, t);
+  return g;
+}
+
+// passers-by: the other nine wander the pavements near the office, stopping now and then
+const crowd = [];
+{
+  const rnd = mulberry(11);
+  for (let i = 0; i < (touch ? 10 : 18); i++) {
+    for (let tries = 0; tries < 60; tries++) {
+      const a = rnd() * 6.283, r = 6 + rnd() * 120, x = HOME.x + Math.cos(a) * r, z = HOME.z + Math.sin(a) * r;
+      if (blocked(x, z, PAVE, 0.4) || W.onRoad(x, z)) continue;
+      const k = kits[(i + 2) % kits.length], ch = makePerson(k);
+      ch.root.position.set(x, floorAt(x, z, 0), z); scene.add(ch.root);
+      crowd.push({ ch, x, z, h: rnd() * 6.283, v: 1.1 + rnd() * 0.45, wait: rnd() * 4, walk: 0, turn: 0 }); break;
+    }
+  }
+}
+let crowdOn = true;
+function toggleCrowd() { crowdOn = !crowdOn; for (const n of crowd) n.ch.root.visible = crowdOn; $('#bCrowd').classList.toggle('on', crowdOn); }
+function bump(x, z, self) {
+  if (!crowdOn) return false;
+  if (self && Math.hypot(x - P.x, z - P.z) < 0.7) return true;
+  for (const n of crowd) if (n !== self && Math.hypot(x - n.x, z - n.z) < 0.6) return true;
+  return false;
+}
+function stepCrowd(dt) {
+  if (!crowdOn) return;
+  for (const n of crowd) {
+    const far = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 140;
+    if (n.wait > 0) { n.wait -= dt; n.speed = 0; if (n.wait <= 0) { n.walk = 6 + Math.random() * 14; } }
+    else {
+      const fx = Math.sin(n.h), fz = Math.cos(n.h), ahead = 1.4;
+      const ax = n.x + fx * ahead, az = n.z + fz * ahead;
+      if (blocked(ax, az, PAVE, 0.35) || W.onRoad(ax, az) || bump(n.x + fx * 0.5, n.z + fz * 0.5, n)) {
+        n.h += (Math.random() < 0.5 ? 1 : -1) * (0.9 + Math.random() * 1.6); n.speed = 0;
+        if (Math.random() < 0.25) n.wait = 1 + Math.random() * 3;
+      } else {
+        n.h += Math.sin(performance.now() / 2300 + n.v * 9) * 0.25 * dt; // gentle drift
+        n.x += fx * n.v * dt; n.z += fz * n.v * dt; n.speed = n.v; n.walk -= dt;
+        if (n.walk <= 0) n.wait = 2 + Math.random() * 6;
+      }
+    }
+    n.ch.root.position.set(n.x, floorAt(n.x, n.z, PAVE + 0.1), n.z);
+    let d = n.h - n.ch.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); n.ch.root.rotation.y += d * Math.min(1, dt * 6);
+    if (!far) animatePerson(n.ch, n.speed, dt); else n.ch.mixer.update(0);
+    n.ch.root.visible = !far || C.mode === 'aerial';
+  }
+}
+
+// ------------------------------------------------------------------ camera & input
+const C = { yaw: 0, pitch: 0.18, dist: 4.6, want: 4.6, mode: 'third' };
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  keys.add(e.code);
+  if (e.code === 'KeyF') toggleAerial();
+  if (e.code === 'KeyV') toggleFirst();
+  if (e.code === 'KeyH') goHome();
+  if (e.code === 'KeyE' && nearDoor) goInside();
+  if (e.code === 'KeyC') changeCharacter();
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+const cv = renderer.domElement;
+let dragging = false, lx = 0, ly = 0;
+cv.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  dragging = true; lx = e.clientX; ly = e.clientY;
+  if (!document.pointerLockElement && C.mode !== 'aerial') { try { const r = cv.requestPointerLock?.(); r?.catch?.(() => {}); } catch {} }
+});
+addEventListener('pointerup', () => (dragging = false));
+addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
+  if (document.pointerLockElement === cv) look(e.movementX, e.movementY);
+  else if (dragging) { look(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY; }
+});
+cv.addEventListener('wheel', (e) => { C.want = THREE.MathUtils.clamp(C.want * (1 + Math.sign(e.deltaY) * 0.12), C.mode === 'aerial' ? 30 : 1.8, C.mode === 'aerial' ? 320 : 14); e.preventDefault(); }, { passive: false });
+function look(dx, dy) { C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.45 : 1.25); }
+
+function toggleAerial() {
+  if (C.mode === 'aerial') { Object.assign(C, { mode: 'third', want: 4.6, pitch: 0.18 }); }
+  else { Object.assign(C, { mode: 'aerial', want: 150, pitch: 0.95 }); document.exitPointerLock?.(); }
+  syncButtons();
+}
+function toggleFirst() {
+  if (C.mode === 'first') Object.assign(C, { mode: 'third', want: 4.6 }); else Object.assign(C, { mode: 'first', want: 0, pitch: 0 });
+  syncButtons();
+}
+// face the office marker from wherever has the most open space behind the camera
+function spawnSpot() {
+  let best = null;
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2, x = HOME.x + Math.sin(a) * 3, z = HOME.z + Math.cos(a) * 3;
+    if (blocked(x, z, PAVE)) continue;
+    let room = 0; for (let t = 0.5; t < 7; t += 0.5) { if (cell(x + Math.sin(a) * t, z + Math.cos(a) * t)) break; room = t; }
+    if (!best || room > best.room) best = { x, z, yaw: a, room };
+  }
+  return best || { x: HOME.x, z: HOME.z, yaw: 0 };
+}
+function goHome(quiet) { const s = spawnSpot(); Object.assign(P, { x: s.x, z: s.z, y: floorAt(s.x, s.z, 0), vy: 0, heading: s.yaw + Math.PI }); Object.assign(C, { yaw: s.yaw, pitch: 0.2 }); if (!quiet) toast('Back at the office'); }
+function syncButtons() { $('#bAerial').classList.toggle('on', C.mode === 'aerial'); $('#bFirst').classList.toggle('on', C.mode === 'first'); }
+const BACK = document.documentElement.dataset.back || '';
+let nearDoor = false;
+function goInside() {
+  if (!BACK) return;
+  try { sessionStorage.setItem('hq-back-from-street', '1'); } catch {}
+  let hash = ''; try { hash = sessionStorage.getItem('hq-room-hash') || ''; } catch {}
+  toast('Back inside…'); setTimeout(() => { location.href = BACK + hash; }, 500);
+}
+$('#bIn').onclick = goInside;
+$('#bChar').onclick = changeCharacter; $('#bCrowd').onclick = toggleCrowd;
+$('#bAerial').onclick = toggleAerial; $('#bFirst').onclick = toggleFirst; $('#bHome').onclick = goHome;
+$('#bHelp').onclick = () => $('#help').classList.toggle('hide');
+
+// touch: left half joystick, right half look, jump button
+const stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }; let lookId = null, tlx = 0, tly = 0, touchJump = false;
+if (touch) {
+  document.body.classList.add('touch');
+  cv.addEventListener('touchstart', (e) => {
+    for (const t of e.changedTouches) {
+      if (t.clientX < innerWidth * 0.45 && stick.id === null) { Object.assign(stick, { id: t.identifier, ox: t.clientX, oy: t.clientY, x: 0, y: 0 }); showStick(t.clientX, t.clientY); }
+      else if (lookId === null) { lookId = t.identifier; tlx = t.clientX; tly = t.clientY; }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  cv.addEventListener('touchmove', (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === stick.id) { const dx = t.clientX - stick.ox, dy = t.clientY - stick.oy, l = Math.min(1, Math.hypot(dx, dy) / 60) / (Math.hypot(dx, dy) || 1); stick.x = dx * l; stick.y = dy * l; moveKnob(stick.x, stick.y); }
+      if (t.identifier === lookId) { look((t.clientX - tlx) * 1.4, (t.clientY - tly) * 1.4); tlx = t.clientX; tly = t.clientY; }
+    }
+    e.preventDefault();
+  }, { passive: false });
+  const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick.id) { stick.id = null; stick.x = stick.y = 0; $('#stick').style.display = 'none'; } if (t.identifier === lookId) lookId = null; } };
+  cv.addEventListener('touchend', end); cv.addEventListener('touchcancel', end);
+  $('#bJump').addEventListener('touchstart', (e) => { touchJump = true; e.preventDefault(); }, { passive: false });
+}
+function showStick(x, y) { const s = $('#stick'); s.style.display = 'block'; s.style.left = x - 60 + 'px'; s.style.top = y - 60 + 'px'; moveKnob(0, 0); }
+function moveKnob(x, y) { $('#knob').style.transform = `translate(${x * 40}px, ${y * 40}px)`; }
+
+// ------------------------------------------------------------------ HUD: minimap and street names
+const mini = $('#mini'), mg = mini.getContext('2d');
+const mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = S.half * 4;
+{
+  const g = mapImg.getContext('2d'), k = 2, o = S.half;
+  const path = (rings) => { g.beginPath(); for (const r of rings) { r.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, (x + o) * k, (z + o) * k)); g.closePath(); } };
+  g.fillStyle = '#9da3a8'; g.fillRect(0, 0, mapImg.width, mapImg.height);
+  g.fillStyle = '#2c3035'; for (const r of S.roads) { path([r.o, ...r.h]); g.fill('evenodd'); }
+  g.fillStyle = '#6f9a4f'; for (const r of [...S.grass, ...S.pitch]) { path([r.o, ...r.h]); g.fill('evenodd'); }
+  g.fillStyle = '#d9d4cb'; g.strokeStyle = '#7d7a75'; g.lineWidth = 1;
+  for (const b of S.buildings) if (b.b < 2) { path([b.o, ...b.h]); g.fill('evenodd'); g.stroke(); }
+  g.strokeStyle = 'rgba(70,45,35,0.8)'; g.lineWidth = 9 * k; g.lineCap = 'round';
+  for (const v of S.viaducts) if (!v.ab) { g.beginPath(); v.l.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, (x + o) * k, (z + o) * k)); g.stroke(); }
+}
+function drawMini() {
+  const R = mini.width / 2, sc = (C.mode === 'aerial' ? 0.7 : 1.4) * (mini.width / 200);
+  mg.save(); mg.clearRect(0, 0, mini.width, mini.height);
+  mg.beginPath(); mg.arc(R, R, R - 3, 0, 7); mg.clip();
+  mg.fillStyle = '#8b9196'; mg.fillRect(0, 0, mini.width, mini.height);
+  mg.translate(R, R); mg.rotate(C.yaw); mg.scale(sc, sc);
+  mg.drawImage(mapImg, -(P.x + S.half) * 2, -(P.z + S.half) * 2);
+  mg.fillStyle = '#ffd34d'; mg.beginPath(); mg.arc((HOME.x - P.x) * 2, (HOME.z - P.z) * 2, 9 / sc, 0, 7); mg.fill();
+  mg.restore();
+  // north
+  const n = [-Math.sin(C.yaw) * (R - 14), -Math.cos(C.yaw) * (R - 14)];
+  mg.fillStyle = '#fff'; mg.font = `700 ${12 * mini.width / 200}px Oswald, sans-serif`; mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.fillText('N', R + n[0], R + n[1]);
+  // player arrow, pointing where the player faces relative to the camera
+  mg.save(); mg.translate(R, R); mg.rotate(C.yaw - P.heading + Math.PI);
+  mg.fillStyle = '#fff'; mg.strokeStyle = '#111'; mg.lineWidth = 2; mg.beginPath(); mg.moveTo(0, -9); mg.lineTo(7, 8); mg.lineTo(0, 4); mg.lineTo(-7, 8); mg.closePath(); mg.fill(); mg.stroke();
+  mg.restore();
+  mg.strokeStyle = 'rgba(0,0,0,0.65)'; mg.lineWidth = 5; mg.beginPath(); mg.arc(R, R, R - 3, 0, 7); mg.stroke();
+}
+let street = '', tStreet = 0;
+function nearestStreet(x, z) {
+  let best = 14, name = '';
+  for (const s of S.streets) for (let i = 0; i < s.l.length - 1; i++) {
+    const [ax, az] = s.l[i], [bx, bz] = s.l[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+    if (d < best) { best = d; name = s.n; }
+  }
+  return name;
+}
+let toastT;
+function toast(t) { const el = $('#street'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 3200); }
+
+// ------------------------------------------------------------------ loop
+let last = performance.now();
+const tmp = new THREE.Vector3(), camTarget = new THREE.Vector3();
+function step(dt) {
+  // input -> desired velocity relative to the camera
+  let ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + stick.x;
+  let iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + stick.y;
+  const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || (touch && il > 0.92);
+  const top = C.mode === 'aerial' ? 12 : run ? 4.4 : 1.9;
+  const s = Math.sin(C.yaw), c = Math.cos(C.yaw);
+  const vx = (ix * c + iz * s) * top, vz = (-ix * s + iz * c) * top;
+  const moving = il > 0.05;
+  if (moving && !moved) { moved = true; $('#help').classList.add('hide'); }
+  if (moving) { const want = Math.atan2(vx, vz); let d = want - P.heading; d = Math.atan2(Math.sin(d), Math.cos(d)); P.heading += d * Math.min(1, dt * 12); }
+  P.speed = THREE.MathUtils.lerp(P.speed, moving ? top * Math.min(1, il) : 0, Math.min(1, dt * 10));
+  const sp = P.speed; const mx = Math.sin(P.heading) * sp * dt, mz = Math.cos(P.heading) * sp * dt;
+  if (!blocked(P.x + mx, P.z + mz, P.y) && !bump(P.x + mx, P.z + mz, null)) { P.x += mx; P.z += mz; }
+  else if (!blocked(P.x + mx, P.z, P.y)) P.x += mx;
+  else if (!blocked(P.x, P.z + mz, P.y)) P.z += mz;
+  else P.speed *= 0.5;
+  // vertical
+  const floor = floorAt(P.x, P.z, P.y);
+  if ((keys.has('Space') || touchJump) && P.grounded) { P.vy = 5.4; P.grounded = false; }
+  touchJump = false;
+  P.vy -= 15 * dt; P.y += P.vy * dt;
+  if (P.y <= floor) { if (floor - P.y < 0.45) { P.y = THREE.MathUtils.lerp(P.y, floor, Math.min(1, dt * 18)); if (Math.abs(P.y - floor) < 0.02) P.y = floor; } else P.y = floor; P.vy = 0; P.grounded = true; }
+  else if (P.y - floor > 0.05) P.grounded = false;
+  // animate
+  me.update(P.grounded ? sp : 0, dt);
+  me.root.position.set(P.x, P.y, P.z);
+  me.root.rotation.y = P.heading;
+  me.root.visible = C.mode !== 'first';
+  stepCrowd(dt);
+
+  // camera
+  C.dist = THREE.MathUtils.lerp(C.dist, C.want, Math.min(1, dt * 5));
+  camTarget.set(P.x, P.y + (C.mode === 'first' ? 1.62 : 1.55), P.z);
+  const cp = Math.cos(C.pitch), dir = tmp.set(Math.sin(C.yaw) * cp, Math.sin(C.pitch), Math.cos(C.yaw) * cp);
+  let d = C.dist;
+  if (C.mode === 'third') { // pull in if a building is behind us
+    for (let t = 0.6; t < d; t += 0.25) { const x = camTarget.x + dir.x * t, y = camTarget.y + dir.y * t, z = camTarget.z + dir.z * t; const top = cell(x, z); if ((top && top > y - 0.3) || y < 0.25) { d = Math.max(0.6, t - 0.3); break; } }
+  }
+  camera.position.copy(camTarget).addScaledVector(dir, d);
+  if (C.mode === 'first') { camera.position.copy(camTarget).addScaledVector(dir, -0.15); camera.lookAt(camTarget.x - dir.x, camTarget.y - dir.y, camTarget.z - dir.z); }
+  else camera.lookAt(camTarget);
+
+  { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
+    const span = C.mode === 'aerial' ? 230 : SPAN;
+    if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); sun.shadow.camera.updateProjectionMatrix(); }
+    const fx = C.mode === 'aerial' ? 0 : -Math.sin(C.yaw) * span * 0.45, fz = C.mode === 'aerial' ? 0 : -Math.cos(C.yaw) * span * 0.45, tex = (2 * span) / SH;
+    const cx = Math.round((P.x + fx) / tex) * tex, cz = Math.round((P.z + fz) / tex) * tex;
+    sun.target.position.set(cx, 0, cz); sun.position.set(cx, 0, cz).addScaledVector(SUN_DIR, 350);
+  }
+  sky.position.copy(camera.position);
+
+  const gem = marker.getObjectByName('gem'); gem.rotation.y += dt * 1.6; gem.position.y = 2.7 + Math.sin(performance.now() / 500) * 0.15;
+
+  const nd = !!BACK && Math.hypot(P.x - HOME.x, P.z - HOME.z) < 3.2 && C.mode !== 'aerial';
+  if (nd !== nearDoor) { nearDoor = nd; $('#bIn').hidden = !nd; }
+  tStreet -= dt;
+  if (tStreet < 0) { tStreet = 0.4; const n = nearestStreet(P.x, P.z); if (n && n !== street) { street = n; toast(n); } }
+}
+function frame() {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt); renderer.render(scene, camera); drawMini();
+  requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); sizeMini(); });
+function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidth * 0.22))) * (devicePixelRatio > 1 ? 2 : 1); mini.width = mini.height = s; }
+sizeMini();
+
+// hooks for testing and for loading your own models later
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, crowd, sun, render: () => renderer.render(scene, camera),
+  place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
+
+$('#loading').remove();
+if (touch || innerWidth < 600) $('#help').classList.add('hide');
+goHome(true);
+syncButtons();
+toast('Shoreditch, EC2A 3EY');
+requestAnimationFrame(frame);

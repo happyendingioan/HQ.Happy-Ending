@@ -200,3 +200,20 @@ PICTURE RIGHTS
   Biscuit, the cabinet art and the game are original to The Happy Rooms.
   Dogs Playing Poker (C. M. Coolidge, 1903) is public domain. Check you're allowed to use the
   other pictures before rolling this out across the company.
+
+OUT ON THE STREET (street/)
+  Reception's glass doors (HAPPY ENDING · PUSH) lead outside: walk up to them and press E, or click them.
+  You come out at 36-42 New Inn Yard, EC2A 3EY, into the blocks round the office (about 500 x 500 m),
+  rebuilt from OpenStreetMap: real building outlines and floor counts, road widths from the mapped kerbs,
+  red-route lines on the A10, double yellows, zebras and Belisha beacons, street signs, trees and lamp posts,
+  the Overground viaduct. Map data (c) OpenStreetMap contributors (ODbL), credited on the page.
+  You are your own office character (same model and outfit, read from this browser). C cycles through the ten
+  casual characters from the PSX pack (models/street/, exported from the .blend files), who also wander about as
+  passers-by (the People button turns them off). Shift runs, Space jumps, F aerial view, V first person,
+  H back to the office door. At the door, E or "Go back inside" brings you back in just inside the glass doors.
+  Daylight from the south-west with real shadows (one sun, its shadow map following you).
+  street/app.js is built from street/src (esbuild, three.js left to the page's import map, same 0.170 as the office):
+    npx esbuild street/src/game.js --bundle --format=esm --minify --target=es2020 \
+      --supported:top-level-await=true --external:three --external:'three/addons/*' --outfile=street/app.js
+  street/src/build.py turns an OpenStreetMap extract into street/scene.json.
+
