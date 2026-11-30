@@ -627,6 +627,11 @@ export function makeEggs(E){
   .djHud canvas{display:block;width:100%;border-radius:5px;margin-top:5px;background:#050506;cursor:pointer}
   .djHud .mid{position:absolute;transform:translate(-50%,0);display:flex;gap:6px;align-items:center;background:rgba(8,8,10,.82);border-radius:99px;padding:5px 10px;pointer-events:auto;white-space:nowrap}
   .djHud .mid select{font:600 11px inherit;max-width:180px}
+  .djHud .mid .midi{font:700 10px/1 inherit;padding:5px 8px;border:0;border-radius:99px;background:#ffffff1a;color:#f2f0e8;cursor:pointer;letter-spacing:.04em}.djHud .mid .midi.on{background:#5aa0ff;color:#0b1a33}.djHud .mid .midi.learn{background:#ff8a1e;color:#17171a}
+  .djHud .mlearn{position:absolute;left:14px;bottom:14px;background:#17171af0;color:#f2f0e8;border:2px solid #ff8a1e;border-radius:12px;padding:10px 14px;pointer-events:auto;max-width:min(330px,80vw);font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px #000a;text-align:left}
+  .djHud .mlearn[hidden]{display:none}.djHud .mlearn b{color:#ff8a1e}.djHud .mlearn .row{display:flex;gap:8px;justify-content:flex-start;margin-top:8px;flex-wrap:wrap}
+  .djHud .mlearn button{font:700 11px inherit;padding:6px 12px;border:0;border-radius:99px;background:#ffffff1f;color:#f2f0e8;cursor:pointer}.djHud .mlearn button.go{background:#ff8a1e;color:#17171a}
+  .djHud .eq.learning input,.djHud .eq.learning button{outline:2px dashed #ff8a1e;outline-offset:2px}
   .djHud .mid .xfl{font:700 10px/1 inherit;padding:5px 8px;border:0;border-radius:99px;background:#ffffff1a;color:#f2f0e8;cursor:pointer;letter-spacing:.04em}.djHud .mid .xfl.on{background:#ff8a1e;color:#17171a}
   .djHud .eq{position:absolute;transform:translate(-50%,-100%);display:flex;gap:10px;background:rgba(8,8,10,.86);border:2px solid #ff8a1e55;border-radius:10px;padding:6px 8px;pointer-events:auto}
   .djHud .eq .ch{display:grid;gap:3px}.djHud .eq b{font:400 14px/1 Anton,Impact,sans-serif;color:#ff8a1e}
@@ -642,7 +647,7 @@ export function makeEggs(E){
   hud.innerHTML = [0, 1].map(i => `<div class="wv" data-d="${i}"><div class="t"><span class="nm">Deck ${i + 1}: drop a track</span><span class="bpm">--.-</span></div>
       <div class="meta"><span class="tm">--:--</span><span class="pc">0.0%</span><span class="b sync">SYNC</span><span class="b q">Q</span><span class="b pfl">🎧</span></div>
       <canvas class="zw" width="340" height="56"></canvas><canvas class="ov" width="340" height="14"></canvas></div>`).join('') +
-    `<div class="mid"><span class="lst">LISTENING: MASTER</span><button class="xfl" title="Lock the crossfader in the middle (or unlock it)">🔒 CROSSFADER</button><span class="split"></span></div>` +
+    `<div class="mid"><span class="lst">LISTENING: MASTER</span><button class="xfl" title="Lock the crossfader in the middle (or unlock it)">🔒 CROSSFADER</button><button class="midi" title="Use a MIDI controller: MIDI Learn links its knobs, faders and buttons to these">🎹 MIDI</button><span class="split"></span></div><div class="mlearn" hidden></div>` +
     `<div class="eq">${[0, 1].map(c => `<div class="ch" data-c="${c}"><b>${c + 1}</b>${[['hi', 'HI'], ['mid', 'MID'], ['lo', 'LOW'], ['filt', 'FILTER']].map(([k, l]) =>
       `<label><span>${l}</span><input type="range" min="0" max="1" step=".01" data-k="${k}">${k === 'filt' ? '<i></i>' : `<button data-k="${k}" title="Kill (cut it right out)">KILL</button>`}</label>`).join('')}</div>`).join('')}</div>`;
   const wv = [0, 1].map(i => hud.querySelector(`.wv[data-d="${i}"]`));
@@ -661,8 +666,69 @@ export function makeEggs(E){
   wv.forEach((el, i) => el.querySelector('.ov').addEventListener('pointerdown', e => { if(!dj || !dj.D[i].buf) return; const r = e.target.getBoundingClientRect(); dj.seek(i, (e.clientX - r.left) / r.width * dj.D[i].buf.duration); sel = i; }));
   let xfLocked = true; // (the crossfader: locked in the middle unless you want it)
   hud.querySelector('.xfl').addEventListener('click', async e => { const d = await getDJ(); xfLocked = !xfLocked; if(xfLocked){ d.V.cross = .5; d.apply(); } hudInfo(); e.currentTarget.blur(); });
+  /* ---------- a MIDI controller (Chrome, Edge): MIDI Learn links any knob, fader, button or jog wheel on it to the decks.
+     Click MIDI, then Learn; click a control here (on the decks, or an EQ slider); move or press the one on your controller.
+     Kept in this browser. Knobs and faders follow it; buttons press; jog wheels push the record round ---------- */
+  const MIDI = { access: null, map: load('midimap', {}), learning: false, want: null, jog: {}, names: '' };
+  const midiBtn = hud.querySelector('.midi'), mlearn = hud.querySelector('.mlearn');
+  const ctlKey = c => c.t === 'knob' ? `knob:${c.c}:${c.k}` : c.t === 'fader' ? `fader:${c.c}` : c.t === 'pfl' ? `pfl:${c.c}` : c.i !== undefined ? `${c.t}:${c.i}` : c.t;
+  const CTL_NAME = k => { const [t, a, b] = k.split(':'), deck = n => `deck ${+n + 1}`;
+    return t === 'knob' ? (a === 'm' ? { master: 'master volume', cuemix: 'CUE/MIX' }[b] : `channel ${+a + 1} ${{ trim: 'trim', hi: 'HI', mid: 'MID', lo: 'LOW', filt: 'filter' }[b] || b}`)
+      : t === 'fader' ? `channel ${+a + 1} volume` : t === 'pfl' ? `channel ${+a + 1} headphone cue` : t === 'cross' ? 'crossfader' : t === 'listen' ? 'master / headphones' : t === 'quant' ? 'quantise'
+      : t === 'platter' ? `${deck(a)} jog wheel` : t === 'pitch' ? `${deck(a)} pitch` : t === 'play' ? `${deck(a)} play` : t === 'cue' ? `${deck(a)} cue` : t === 'sync' ? `${deck(a)} sync` : t === 'range' ? `${deck(a)} pitch range` : t === 'load' ? `${deck(a)} load a track` : k; };
+  const LEARNABLE = new Set(['knob', 'fader', 'pfl', 'cross', 'listen', 'quant', 'platter', 'pitch', 'play', 'cue', 'sync', 'range']);
+  function mlShow(html, buttons = []){
+    mlearn.hidden = !html; if(!html) return;
+    mlearn.innerHTML = html + (buttons.length ? `<div class="row">${buttons.map(([id, label, go]) => `<button type="button" data-a="${id}"${go ? ' class="go"' : ''}>${label}</button>`).join('')}</div>` : '');
+    mlearn.querySelectorAll('[data-a]').forEach(b => b.onclick = e => { e.stopPropagation(); midiAction(b.dataset.a); b.blur(); });
+  }
+  function midiPanel(){
+    const n = Object.keys(MIDI.map).length;
+    if(MIDI.learning) return mlShow(MIDI.want ? `Now move or press the control on your controller for <b>${esc(CTL_NAME(MIDI.want))}</b>.` : `<b>MIDI Learn:</b> click a control on the decks or the mixer (or an EQ slider), then move it on your controller. Do as many as you like.`, [['done', 'Done', true]]);
+    mlShow(`<b>🎹 ${esc(MIDI.names || 'No controller found yet: plug it in')}</b><br>${n ? `${n} control${n === 1 ? '' : 's'} linked.` : 'Nothing linked yet.'} Use <b>Learn</b> to link knobs, faders, buttons and jog wheels.`,
+      [['learn', 'Learn', true], ...(n ? [['clear', 'Clear all']] : []), ['close', 'Close']]);
+  }
+  function midiAction(a){
+    if(a === 'learn'){ MIDI.learning = true; MIDI.want = null; eqEl.classList.add('learning'); midiPanel(); }
+    else if(a === 'done'){ MIDI.learning = false; MIDI.want = null; eqEl.classList.remove('learning'); midiPanel(); }
+    else if(a === 'clear'){ MIDI.map = {}; keep('midimap', MIDI.map); midiPanel(); say('MIDI links cleared.', 1600); }
+    else if(a === 'close'){ MIDI.learning = false; eqEl.classList.remove('learning'); mlShow(''); }
+    hudInfo();
+  }
+  function learnTarget(key){ if(!MIDI.learning) return false; MIDI.want = key; if(key === 'cross' && xfLocked){ xfLocked = false; if(dj){ dj.V.cross = .5; dj.apply(); } } midiPanel(); return true; }
+  async function midiStart(quiet){
+    if(MIDI.access){ if(!quiet) midiPanel(); return; }
+    if(!navigator.requestMIDIAccess) return say('This browser can\'t use MIDI controllers: try Chrome or Edge.', 3200);
+    try{ MIDI.access = await navigator.requestMIDIAccess(); }catch(e){ return say('No MIDI: the browser wasn\'t allowed to use it.', 3000); }
+    const hook = () => { const names = []; for(const inp of MIDI.access.inputs.values()){ inp.onmidimessage = onMidi; names.push(inp.name); } MIDI.names = names.join(', '); hudInfo(); if(!mlearn.hidden) midiPanel(); };
+    MIDI.access.onstatechange = hook; hook(); keep('midion', true); await getDJ(); if(!quiet) midiPanel();
+  }
+  midiBtn.addEventListener('click', e => { e.currentTarget.blur(); if(!mlearn.hidden && !MIDI.learning) return mlShow(''); midiStart(); });
+  function onMidi(e){
+    const [st, d1, d2 = 0] = e.data, type = st & 0xf0, ch = st & 0x0f;
+    if(type !== 0x90 && type !== 0x80 && type !== 0xb0) return;
+    const id = `${type === 0xb0 ? 'cc' : 'n'}:${ch}:${d1}`, on = type === 0x90 && d2 > 0;
+    if(MIDI.learning && MIDI.want){ if(type === 0x80 || (type === 0x90 && !on)) return; // (learn on the press or the move)
+      for(const k of Object.keys(MIDI.map)) if(MIDI.map[k] === MIDI.want) delete MIDI.map[k]; // (one control each)
+      MIDI.map[id] = MIDI.want; keep('midimap', MIDI.map); say(`Linked: ${CTL_NAME(MIDI.want)}`, 1400); MIDI.want = null; midiPanel(); return; }
+    const key = MIDI.map[id]; if(!key || !dj) return;
+    const [t, a, b] = key.split(':'), i = +a;
+    const isCC = type === 0xb0, v = d2 / 127, press = isCC ? d2 >= 64 : on, release = isCC ? d2 < 64 : !on;
+    if(t === 'knob'){ setV({ c: a === 'm' ? 'm' : i, k: b }, v); }
+    else if(t === 'fader'){ dj.V[i].fader = v; dj.apply(); }
+    else if(t === 'cross'){ if(xfLocked){ xfLocked = false; } dj.V.cross = v; dj.apply(); }
+    else if(t === 'pitch'){ if(isCC) dj.setPitch(i, v * 2 - 1); } // (top of the fader slower, bottom faster: like a turntable)
+    else if(t === 'platter'){ // a jog wheel: it says how far it turned, not where it is
+      const delta = isCC ? (d2 >= 56 && d2 <= 72 ? d2 - 64 : d2 < 64 ? d2 : d2 - 128) : 0; if(!delta) return;
+      const d = dj.D[i]; if(d.playing){ dj.bend(i, Math.max(-.2, Math.min(.2, delta * .012))); clearTimeout(MIDI.jog[i]); MIDI.jog[i] = setTimeout(() => dj.bend(i, 0), 70); } else { dj.scrub(i, delta * .012); d.angle += delta * .03; }
+    }
+    else if(t === 'cue'){ if(press) dj.cueDown(i); else if(release) dj.cueUp(i); }
+    else if(press){ if(t === 'play') dj.play(i); else if(t === 'sync') dj.sync(i); else if(t === 'range') dj.range(i); else if(t === 'pfl') dj.pfl(i); else if(t === 'listen') dj.toggleListen(); else if(t === 'quant') dj.quantize = !dj.quantize; }
+    if(t === 'play' || t === 'cue' || t === 'sync' || t === 'pitch' || t === 'platter' || t === 'range') sel = i; else if(t === 'fader' || t === 'pfl' || (t === 'knob' && a !== 'm')) sel = i;
+  }
   const midEl = hud.querySelector('.mid'), eqEl = hud.querySelector('.eq'), killed = [{}, {}];
   // the EQ (and filter) as sliders: drag them, double-click for the middle, KILL to cut a band out (and again to put it back)
+  eqEl.addEventListener('pointerdown', e => { if(!MIDI.learning) return; const el = e.target.closest('input, button'); if(!el) return; e.preventDefault(); e.stopPropagation(); learnTarget(`knob:${+el.closest('.ch').dataset.c}:${el.dataset.k}`); }, true);
   eqEl.querySelectorAll('input').forEach(inp => { const c = +inp.closest('.ch').dataset.c, k = inp.dataset.k;
     inp.addEventListener('input', async () => { const d = await getDJ(); d.V[c][k] = +inp.value; killed[c][k] = undefined; d.apply(); hudInfo(); });
     inp.addEventListener('dblclick', async () => { const d = await getDJ(); d.V[c][k] = .5; killed[c][k] = undefined; d.apply(); hudInfo(); });
@@ -679,9 +745,11 @@ export function makeEggs(E){
       el.querySelector('.tm').textContent = d.buf ? `${fmt(d.pos)} / -${fmt(d.buf.duration - d.pos)}` : '--:--';
       el.querySelector('.sync').classList.toggle('on', d.sync); el.querySelector('.q').classList.toggle('on', dj.quantize); el.querySelector('.pfl').classList.toggle('on', d.pfl);
     });
-    eqEl.querySelectorAll('input').forEach(inp => { const c = +inp.closest('.ch').dataset.c, k = inp.dataset.k; if(document.activeElement !== inp) inp.value = dj.V[c][k]; });
+    eqEl.addEventListener('pointerdown', e => { if(!MIDI.learning) return; const el = e.target.closest('input, button'); if(!el) return; e.preventDefault(); e.stopPropagation(); learnTarget(`knob:${+el.closest('.ch').dataset.c}:${el.dataset.k}`); }, true);
+  eqEl.querySelectorAll('input').forEach(inp => { const c = +inp.closest('.ch').dataset.c, k = inp.dataset.k; if(document.activeElement !== inp) inp.value = dj.V[c][k]; });
     eqEl.querySelectorAll('button').forEach(b => { const c = +b.closest('.ch').dataset.c; b.classList.toggle('on', dj.V[c][b.dataset.k] <= .02); });
     { const b = midEl.querySelector('.xfl'); b.classList.toggle('on', xfLocked); b.textContent = xfLocked ? '🔒 CROSSFADER' : '🔓 CROSSFADER'; }
+    midiBtn.classList.toggle('on', !!(MIDI.access && MIDI.names)); midiBtn.classList.toggle('learn', MIDI.learning); midiBtn.textContent = MIDI.access && MIDI.names ? '🎹 MIDI ✓' : '🎹 MIDI';
     midEl.querySelector('.lst').textContent = dj.split ? '🎧 HEADPHONES ON THEIR OWN OUTPUT' : `LISTENING: ${dj.listen === 'master' ? 'MASTER' : 'HEADPHONES'}`;
   }
   function splitPicker(){ // headphones on their own output, where the browser can (Chrome, Edge)
@@ -744,7 +812,7 @@ export function makeEggs(E){
   const setV = (c, v) => { v = Math.max(0, Math.min(1, v)); if(c.c === 'm') dj.V[c.k] = v; else dj.V[c.c][c.k] = v; dj.apply(); };
   const DEF = { master: .8, cuemix: 0 };
   async function down(ev){
-    const h = hitCtl(ev); dbgHit = h && h.c; if(!h) return; const c = h.c, d = await getDJ(); splitPicker();
+    const h = hitCtl(ev); dbgHit = h && h.c; if(!h) return; if(MIDI.learning && LEARNABLE.has(h.c.t)){ learnTarget(ctlKey(h.c)); return; } const c = h.c, d = await getDJ(); splitPicker();
     const dbl = lastDown.m === h.m && performance.now() - lastDown.t < 320; lastDown = { m: h.m, t: performance.now() };
     if(c.i !== undefined) sel = c.i; if(typeof c.c === 'number') sel = c.c;
     if(c.t === 'play') d.play(c.i);
@@ -826,10 +894,11 @@ export function makeEggs(E){
   function drop(e, ev){ const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if(f) loadTrack(ev.x < innerWidth / 2 ? 0 : 1, f); } // (the left half of the screen is deck 1)
   async function openDecks(){
     await getDJ(); inDecks = true; hud.hidden = false; hudInfo(); splitPicker();
+    if(load('midion', false)) midiStart(true); // (a controller you've used before: straight back on)
     decks.updateMatrixWorld();
     const k = Math.max(1, 1.8 / (innerWidth / innerHeight)); // (narrow screens: further back, so both decks fit)
     zoom = 1; camTo = null; camHome = decks.localToWorld(new THREE.Vector3(0, KH + 1.12 * k, .4 * k));
-    E.focus({ pos: camHome.clone(), yaw: decks.rotation.y, pitch: -1.22, text: () => KEYHELP, down, move, up: upH, wheel, key, drop, onClose: () => { inDecks = false; hud.hidden = true; closeBpm(); upH(); } });
+    E.focus({ pos: camHome.clone(), yaw: decks.rotation.y, pitch: -1.22, text: () => KEYHELP, down, move, up: upH, wheel, key, drop, onClose: () => { inDecks = false; hud.hidden = true; closeBpm(); upH(); MIDI.learning = false; MIDI.want = null; eqEl.classList.remove('learning'); mlShow(''); } });
     setTimeout(status, 950);
   }
   thing('decks', decks, 'to DJ', openDecks, { r: 2.2, pos: () => decks.localToWorld(wp.set(0, 0, .3)) });
