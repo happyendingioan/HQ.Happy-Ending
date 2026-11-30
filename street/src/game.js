@@ -5,6 +5,7 @@ import { buildWorld, PAVE } from './world.js';
 import { textBillboard } from './textures.js';
 import { loadPeople, makePerson, animatePerson, PEOPLE, psx } from './people.js';
 import { randomLook } from './looks.js';
+import { makeSky, WEATHER } from './sky.js';
 
 const $ = (s) => document.querySelector(s);
 // everything the page needs is inlined into index.html (so phone viewers that can't fetch side files still work)
@@ -37,7 +38,7 @@ const HORIZON = new THREE.Color(0xc9d6df);
 scene.fog = new THREE.Fog(HORIZON, 140, 520);
 scene.background = HORIZON;
 const pm = new THREE.PMREMGenerator(renderer);
-scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.22;
+// (the environment light is made from the sky itself: sky.js)
 
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
@@ -45,12 +46,11 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.Sha
   vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
   fragmentShader: 'uniform vec3 top, bot; varying vec3 p; void main(){ gl_FragColor = vec4(mix(bot, top, pow(clamp(p.y*1.6,0.,1.),0.7)),1.); }',
 }));
-scene.add(sky);
+scene.add(sky); sky.material.uniforms.top.value = new THREE.Color(0x5d8fc7); sky.material.uniforms.bot.value = HORIZON.clone();
 
 // natural daylight: a low-ish afternoon sun from the south-west with real shadows (cascaded, so they stay sharp near you
 // and still reach the far end of the street), and sky light filling the shade
-scene.add(new THREE.HemisphereLight(0xcfe0f7, 0x7a6b5a, 0.95));
-const SUN_DIR = new THREE.Vector3(-0.45, 0.72, 0.53).normalize(); // towards the sun
+const hemi = new THREE.HemisphereLight(0xcfe0f7, 0x7a6b5a, 0.95); scene.add(hemi);
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 2500);
 // one sun, its shadow map following you: 4096 px over 180 m on a computer (about 4 cm a texel), so shadows are crisp
 const SH = touch ? 2048 : 4096, SPAN = 90;
@@ -63,6 +63,13 @@ scene.add(sun, sun.target);
 // ------------------------------------------------------------------ the city
 const W = buildWorld(S);
 scene.add(W.root);
+scene.background = HORIZON.clone();
+const SKY = makeSky({ scene, renderer, sun, hemi, skyMat: sky.material, W, touch });
+{ // ?time=21:30&weather=rain to start at a given time and weather
+  const q = new URLSearchParams(location.search), t = q.get('time'), w = q.get('weather');
+  if (t && /^\d{1,2}(:\d{2})?$/.test(t)) { const [hh, mm = 0] = t.split(':').map(Number); SKY.setTime(hh + mm / 60); }
+  if (w && WEATHER[w]) SKY.setWeather(w);
+}
 
 // background massing beyond the mapped square, so streets don't end in a void (not part of the export)
 {
@@ -262,6 +269,23 @@ function goInside() {
   toast('Back inside…'); setTimeout(() => { location.href = BACK + hash; }, 500);
 }
 $('#bIn').onclick = goInside;
+// ---- the Sky panel: live time and weather, or pick your own
+{
+  const panel = $('#skyPanel'), slider = $('#skyTime'), out = $('#skyTimeOut');
+  const fmt = (h) => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60) % 60).padStart(2, '0')}`;
+  const sync = () => {
+    $('#bSky').textContent = SKY.label();
+    $('#skyLive').classList.toggle('on', SKY.state.live);
+    if (!SKY.state.live) { slider.value = SKY.state.hours; out.textContent = fmt(SKY.state.hours); } else out.textContent = 'Now';
+    for (const b of panel.querySelectorAll('[data-w]')) b.classList.toggle('on', b.dataset.w === SKY.state.weatherKey);
+  };
+  SKY.state.changed = sync; setInterval(sync, 15000); sync();
+  $('#bSky').onclick = () => { panel.hidden = !panel.hidden; $('#bSky').classList.toggle('on', !panel.hidden); };
+  slider.oninput = () => { SKY.setTime(+slider.value); };
+  $('#skyLive').onclick = () => SKY.setTime(null);
+  for (const b of panel.querySelectorAll('[data-w]')) b.onclick = () => SKY.setWeather(b.dataset.w);
+  $('#skyClose').onclick = () => { panel.hidden = true; $('#bSky').classList.remove('on'); };
+}
 $('#bChar').onclick = changeCharacter; $('#bCrowd').onclick = toggleCrowd;
 $('#bAerial').onclick = toggleAerial; $('#bFirst').onclick = toggleFirst; $('#bHome').onclick = goHome;
 $('#bHelp').onclick = () => $('#help').classList.toggle('hide');
@@ -383,12 +407,13 @@ function step(dt) {
   if (C.mode === 'first') { camera.position.copy(camTarget).addScaledVector(dir, -0.15); camera.lookAt(camTarget.x - dir.x, camTarget.y - dir.y, camTarget.z - dir.z); }
   else camera.lookAt(camTarget);
 
+  SKY.update(dt, camera, P);
   { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
     const span = C.mode === 'aerial' ? 230 : SPAN;
     if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); sun.shadow.camera.updateProjectionMatrix(); }
     const fx = C.mode === 'aerial' ? 0 : -Math.sin(C.yaw) * span * 0.45, fz = C.mode === 'aerial' ? 0 : -Math.cos(C.yaw) * span * 0.45, tex = (2 * span) / SH;
     const cx = Math.round((P.x + fx) / tex) * tex, cz = Math.round((P.z + fz) / tex) * tex;
-    sun.target.position.set(cx, 0, cz); sun.position.set(cx, 0, cz).addScaledVector(SUN_DIR, 350);
+    sun.target.position.set(cx, 0, cz); sun.position.set(cx, 0, cz).addScaledVector(SKY.state.dir, 350);
   }
   sky.position.copy(camera.position);
 

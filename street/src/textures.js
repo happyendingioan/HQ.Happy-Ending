@@ -29,7 +29,9 @@ function bricks(g, w, h, base, px = 80) {
     }
   }
 }
+let MASK = null; // the window mask being drawn alongside the facade, if any
 function glassFill(g, x, y, w, h, tint = '#2d3a44') {
+  if (MASK) { MASK.fillStyle = '#fff'; MASK.fillRect(x + 2, y + 2, w - 4, h - 4); }
   const gr = g.createLinearGradient(x, y, x + w * 0.6, y + h);
   gr.addColorStop(0, shade(tint, 1.9)); gr.addColorStop(0.45, shade(tint, 1.1)); gr.addColorStop(1, shade(tint, 0.7));
   g.fillStyle = gr; g.fillRect(x, y, w, h);
@@ -37,14 +39,15 @@ function glassFill(g, x, y, w, h, tint = '#2d3a44') {
 function sash(g, x, y, w, h, frame, panesX, panesY) {
   g.fillStyle = frame; g.fillRect(x - 4, y - 4, w + 8, h + 8);
   glassFill(g, x, y, w, h);
-  g.fillStyle = frame;
-  for (let i = 1; i < panesX; i++) g.fillRect(x + (w * i) / panesX - 1.5, y, 3, h);
+  g.fillStyle = frame; if (MASK) MASK.fillStyle = '#000';
+  for (let i = 1; i < panesX; i++) { g.fillRect(x + (w * i) / panesX - 1.5, y, 3, h); MASK?.fillRect(x + (w * i) / panesX - 1.5, y, 3, h); }
   for (let j = 1; j < panesY; j++) g.fillRect(x, y + (h * j) / panesY - (j === panesY / 2 ? 3 : 1.5), w, j === panesY / 2 ? 6 : 3);
 }
 
 // one tile = one bay (3.2 m wide) by one floor (3.3 m). Window sits between v 0.30 and 0.88.
 export function facadeTexture(style) {
   const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d');
+  const mc = canvas(W, H); MASK = mc.getContext('2d'); MASK.fillStyle = '#000'; MASK.fillRect(0, 0, W, H);
   const base = WALL[style];
   const wy0 = H * (1 - 0.88), wy1 = H * (1 - 0.30);
   if (['redbrick', 'stock', 'darkbrick'].includes(style)) {
@@ -80,12 +83,14 @@ export function facadeTexture(style) {
   } else { // kiosk
     g.fillStyle = base; g.fillRect(0, 0, W, H); glassFill(g, 30, 40, W - 60, 120);
   }
-  return tex(c);
+  if (style === 'glass' || style === 'concrete' || style === 'modern') { MASK.fillStyle = '#000'; MASK.fillRect(0, H - 42, W, 42); for (let x = 0; x <= W; x += style === 'concrete' ? 64 : 128) MASK.fillRect(x - 4, 0, 8, H); }
+  MASK = null; return { map: tex(c), mask: tex(mc) };
 }
 
 // shop front: pilasters, fascia band, big glazing, stall riser. Tile is one bay by the ground storey (4.2 m).
 export function shopTexture(style) {
   const W = 256, H = 256, c = canvas(W, H), g = c.getContext('2d');
+  const mc = canvas(W, H); MASK = mc.getContext('2d'); MASK.fillStyle = '#000'; MASK.fillRect(0, 0, W, H);
   const base = WALL[style] || WALL.redbrick;
   if (['redbrick', 'stock', 'darkbrick'].includes(style)) bricks(g, W, H, base, 62); else { g.fillStyle = base; g.fillRect(0, 0, W, H); }
   const fasc = H * 0.06, fascH = H * 0.13, rise = H * 0.9;
@@ -95,7 +100,8 @@ export function shopTexture(style) {
   g.fillStyle = 'rgba(255,236,190,0.10)'; g.fillRect(22, fasc + fascH + 8, W - 44, 40);        // warm interior glow
   g.fillStyle = '#2a2c2f'; g.fillRect(W / 2 - 2, fasc + fascH, 4, rise - fasc - fascH);
   g.fillStyle = shade(base, 0.75); g.fillRect(14, rise, W - 28, H - rise);                   // stall riser
-  return tex(c);
+  MASK.fillStyle = '#000'; MASK.fillRect(W / 2 - 2, 0, 4, H); MASK.fillStyle = '#999'; MASK.fillRect(14, fasc, W - 28, fascH); // the fascia glows a little
+  MASK = null; return { map: tex(c), mask: tex(mc) };
 }
 
 export function roofTexture() {

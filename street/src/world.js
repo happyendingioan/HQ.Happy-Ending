@@ -5,6 +5,26 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 
 export const GROUND = 4.2, FLOOR = 3.3, PAVE = 0.12;
+// shared by every lit window: uLit = how dark it is (0 day .. 1 night), uFrac = the share of windows with a light on
+export const NIGHT = { uLit: { value: 0 }, uFrac: { value: 0.5 }, uShopFrac: { value: 0.9 } };
+function litWindows(mat, shop) {
+  mat.emissive.set(0xffffff); mat.emissiveIntensity = 1;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLit = NIGHT.uLit; sh.uniforms.uFrac = shop ? NIGHT.uShopFrac : NIGHT.uFrac;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float seed;\nvarying float vSeed;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeed = seed;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSeed;\nuniform float uLit;\nuniform float uFrac;')
+      .replace('#include <emissivemap_fragment>', `
+        vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv );
+        float sd = floor( vSeed * 997.0 + 0.5 );
+        vec2 cell = floor( vEmissiveMapUv + 0.0001 ) + vec2( mod( sd, 61.0 ) * 3.17, floor( sd / 61.0 ) * 5.31 );
+        float h = fract( sin( dot( cell, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+        float on = step( 1.0 - uFrac, h );
+        vec3 warm = mix( vec3( 1.0, 0.72, 0.4 ), vec3( 0.8, 0.88, 1.0 ), step( 0.85, fract( h * 13.0 ) ) );
+        totalEmissiveRadiance = warm * emissiveColor.r * on * uLit * ( 0.35 + 0.45 * fract( h * 7.0 ) );`);
+  };
+  mat.customProgramCacheKey = () => (shop ? 'litshop' : 'litwin');
+  return mat;
+}
 
 // ------------------------------------------------------------------ small geometry helpers
 const V = THREE.Vector3;
@@ -15,7 +35,8 @@ function shapeOf(pj) {
 }
 function finish(g, color = 0xffffff) {
   if (g.index) g = g.toNonIndexed();
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'seed'].includes(k)) g.deleteAttribute(k);
+  if (!g.attributes.seed) g.setAttribute('seed', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count), 1));
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.color) {
@@ -34,15 +55,16 @@ function flat(pj, y, uvScale, color) {
 }
 // quads from a flat list of [x,y,z,u,v] corner tuples (a,b,c,d anticlockwise seen from the front)
 class Quads {
-  constructor() { this.p = []; this.u = []; this.c = []; }
+  constructor(seed = 0) { this.p = []; this.u = []; this.c = []; this.s = []; this.seed = seed; }
   quad(a, b, c, d, col = [1, 1, 1]) {
-    for (const v of [a, b, c, a, c, d]) { this.p.push(v[0], v[1], v[2]); this.u.push(v[3], v[4]); this.c.push(...col); }
+    for (const v of [a, b, c, a, c, d]) { this.p.push(v[0], v[1], v[2]); this.u.push(v[3], v[4]); this.c.push(...col); this.s.push(this.seed); }
   }
   geo() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('seed', new THREE.Float32BufferAttribute(this.s, 1));
     g.computeVertexNormals(); return g;
   }
   get empty() { return this.p.length === 0; }
@@ -112,8 +134,9 @@ export function buildWorld(S, { perObject = false } = {}) {
   // ---------------- materials
   const STY = ['redbrick', 'stock', 'darkbrick', 'render', 'stone', 'concrete', 'modern', 'glass', 'kiosk'];
   for (const s of STY) {
-    std('wall_' + s, { map: TX.facadeTexture(s), roughness: s === 'glass' ? 0.25 : s === 'modern' ? 0.5 : 0.92, metalness: s === 'glass' ? 0.35 : 0 });
-    std('shop_' + s, { map: TX.shopTexture(s), roughness: 0.55 });
+    const f = TX.facadeTexture(s), sh = TX.shopTexture(s);
+    litWindows(std('wall_' + s, { map: f.map, emissiveMap: f.mask, roughness: s === 'glass' ? 0.25 : s === 'modern' ? 0.5 : 0.92, metalness: s === 'glass' ? 0.35 : 0 }), false);
+    litWindows(std('shop_' + s, { map: sh.map, emissiveMap: sh.mask, roughness: 0.55 }), true);
   }
   std('roof', { map: TX.roofTexture() });
   std('road', { map: TX.asphaltTexture(), roughness: 0.95 });
@@ -162,7 +185,7 @@ export function buildWorld(S, { perObject = false } = {}) {
     const top = b.t + (b.t < 60 ? 0.9 : 0), base = b.b;
     const glassy = b.s === 'glass' || b.s === 'modern';
     const f = 0.84 + b.tint * 0.3, col = tinted(0xffffff, f, (b.tint - 0.5) * 0.02).toArray();
-    const up = new Quads(), shop = new Quads();
+    const up = new Quads(0.05 + b.tint * 0.9), shop = new Quads(0.05 + b.tint * 0.9);
     const shopTop = b.shop && base === 0 ? Math.min(GROUND, top) : base;
     for (const r of rings) for (let i = 0; i < r.length; i++) {
       let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
@@ -312,13 +335,13 @@ export function buildWorld(S, { perObject = false } = {}) {
   // ---------------- street furniture
   const P = protos();
   const prop = (kind, geo, name) => add('props', mats.props, geo, name);
-  let pc = 0;
+  let pc = 0; const lamps = [];
   for (const p of S.props) {
     const a = -(p.a || 0);
     if (p.k === 'tree') {
       const s = 0.8 + (p.v / 100) * 0.55;
       prop('tree', placed(P.tree[p.v % P.tree.length], p.x, PAVE, p.z, p.v, s), 'Tree_' + pc++); addSolidCircle(p.x, p.z, 0.3, 3);
-    } else if (p.k === 'lamp') { prop('lamp', placed(P.lamp, p.x, PAVE, p.z, a), 'Lamp_' + pc++); addSolidCircle(p.x, p.z, 0.15, 6); }
+    } else if (p.k === 'lamp') { prop('lamp', placed(P.lamp, p.x, PAVE, p.z, a), 'Lamp_' + pc++); addSolidCircle(p.x, p.z, 0.15, 6); const pa = p.a || 0; lamps.push([p.x + Math.cos(pa) * 1.15, PAVE + 5.9, p.z + Math.sin(pa) * 1.15]); }
     else if (p.k === 'bench') { prop('bench', placed(P.bench, p.x, PAVE, p.z, a), 'Bench_' + pc++); addSolidCircle(p.x, p.z, 0.5, 0.9); }
     else if (p.k === 'bikes') { prop('bikes', placed(P.bikes, p.x, PAVE, p.z, a), 'Bike_stands_' + pc++); addSolidCircle(p.x, p.z, 0.6, 0.9); }
     else if (p.k === 'postbox') { prop('postbox', placed(P.postbox, p.x, PAVE, p.z, a), 'Postbox_' + pc++); addSolidCircle(p.x, p.z, 0.3, 1.5); }
@@ -373,7 +396,7 @@ export function buildWorld(S, { perObject = false } = {}) {
   }
   solid.bake();
 
-  return { root, mats, ground, solid, onRoad, solids, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
+  return { root, mats, ground, solid, onRoad, solids, lamps, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
 }
 
 // ------------------------------------------------------------------ prop prototypes (vertex coloured)

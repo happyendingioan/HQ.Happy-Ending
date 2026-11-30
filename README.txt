@@ -211,7 +211,12 @@ OUT ON THE STREET (street/)
   casual characters from the PSX pack (models/street/, exported from the .blend files), who also wander about as
   passers-by (the People button turns them off). Shift runs, Space jumps, F aerial view, V first person,
   H back to the office door. At the door, E or "Go back inside" brings you back in just inside the glass doors.
-  Daylight from the south-west with real shadows (one sun, its shadow map following you).
+  Time and weather are live: the sun is where it really is over Shoreditch right now (low and early to set in winter),
+  with shadows to match; after dark the street lamps come on and windows light up (offices in the working day,
+  homes in the evening, few in the small hours). The weather comes from Open-Meteo (free, no key, every 10 minutes):
+  blue sky and hard shadows when it's fine, grey sky, even light and soft faint shadows when it's overcast, rain
+  (wet, shiny streets), fog or snow. The Sky button picks any time and weather instead; ?time=21:30&weather=rain
+  in the address does the same (weather: clear, partly, cloudy, rain, fog, snow).
   street/app.js is built from street/src (esbuild, three.js left to the page's import map, same 0.170 as the office):
     npx esbuild street/src/game.js --bundle --format=esm --minify --target=es2020 \
       --supported:top-level-await=true --external:three --external:'three/addons/*' --outfile=street/app.js

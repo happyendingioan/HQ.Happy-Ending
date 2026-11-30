@@ -9,7 +9,10 @@ export const PEOPLE = ['Male_01_Workwear', 'Male_02_Bowling_Shirt', 'Male_03_Pla
 export const SCALE = 1.75 / 4.62; // the models are modelled at about 4.6 units tall
 
 // PlayStation textures weren't perspective-corrected, so they swim a little (boardroom.js)
+// every character material, so the street can dim them at night (they're unlit, with painted-on shading)
+export const PSX_MATS = new Set();
 export function psx(mat){
+  PSX_MATS.add(mat);
   mat.onBeforeCompile = sh => {
     if(!sh.vertexShader.includes('vMapUv')) return;
     sh.vertexShader = sh.vertexShader.replace('#include <uv_pars_vertex>', '#include <uv_pars_vertex>\nvarying float vAffW;')
