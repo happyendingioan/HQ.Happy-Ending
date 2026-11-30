@@ -221,4 +221,10 @@ OUT ON THE STREET (street/)
     npx esbuild street/src/game.js --bundle --format=esm --minify --target=es2020 \
       --supported:top-level-await=true --external:three --external:'three/addons/*' --outfile=street/app.js
   street/src/build.py turns an OpenStreetMap extract into street/scene.json.
+  Building looks come from a street survey (Nov 2026): specific buildings are set by OpenStreetMap id in OVERRIDE in
+  build.py (the office, the Tea Building, 168 Shoreditch High St, Colt House, Boxpark's containers, Village
+  Underground's Tube carriages...), and every other building takes its street's character (STREET_LOOKS:
+  Victorian stock brick and cream stucco on Shoreditch High St, brick warehouses with stone bands on Great Eastern St,
+  banded warehouses on Curtain Rd, the Boundary Estate's red brick with buff bands round Arnold Circus). The
+  facade designs themselves are in street/src/textures.js.
 

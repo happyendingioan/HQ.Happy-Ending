@@ -18,6 +18,9 @@ function tex(c, repeat = true) {
 const WALL = {
   redbrick: '#93503a', stock: '#bf9d6e', darkbrick: '#5b3b2e', render: '#e6e0d3', stone: '#cbc1ad',
   concrete: '#9b9a95', modern: '#3f4247', glass: '#5d7480', kiosk: '#8e1f1c',
+  // from the street survey
+  stocksash: '#c3a171', redsash: '#97492f', stockcrittall: '#b99a6c', whitewarehouse: '#e9e6df', brownstone: '#5c4033', banded: '#cfae76',
+  cream: '#ebe2cd', boundary: '#a3452e', teagrid: '#7a3a2a', tiled70s: '#e6e5e0', charcoalgrid: '#3b3b3e', buffmodern: '#cbb894', tube: '#c4c8cc',
 };
 function bricks(g, w, h, base, px = 80) {
   g.fillStyle = shade(base, 0.82); g.fillRect(0, 0, w, h);          // mortar
@@ -50,7 +53,63 @@ export function facadeTexture(style) {
   const mc = canvas(W, H); MASK = mc.getContext('2d'); MASK.fillStyle = '#000'; MASK.fillRect(0, 0, W, H);
   const base = WALL[style];
   const wy0 = H * (1 - 0.88), wy1 = H * (1 - 0.30);
-  if (['redbrick', 'stock', 'darkbrick'].includes(style)) {
+  if (style === 'stocksash' || style === 'redsash') {
+    bricks(g, W, H, base);
+    const x0 = 78, x1 = 178;
+    g.fillStyle = style === 'redsash' ? '#e3dccb' : shade(base, 0.78); g.fillRect(x0 - 8, wy0 - 15, x1 - x0 + 16, 13);   // lintel
+    g.fillStyle = '#e3dccb'; g.fillRect(x0 - 8, wy1 + 4, x1 - x0 + 16, 7);
+    sash(g, x0, wy0, x1 - x0, wy1 - wy0, '#f1eee6', 2, style === 'stocksash' ? 4 : 2);
+  } else if (style === 'stockcrittall' || style === 'whitewarehouse') {
+    if (style === 'whitewarehouse') { bricks(g, W, H, base); g.fillStyle = 'rgba(235,232,225,.78)'; g.fillRect(0, 0, W, H); } else bricks(g, W, H, base);
+    const fr = style === 'whitewarehouse' ? '#4c5157' : '#1c1d1f';
+    g.fillStyle = style === 'whitewarehouse' ? '#dcd8cf' : shade(base, 0.72); g.fillRect(24, wy0 - 16, 208, 12);
+    sash(g, 30, wy0 - 6, 196, wy1 - wy0 + 6, fr, 4, style === 'whitewarehouse' ? 3 : 4);
+  } else if (style === 'brownstone' || style === 'banded') {
+    bricks(g, W, H, base);
+    const band = style === 'brownstone' ? '#d9ccb0' : '#97462f';
+    g.fillStyle = band; g.fillRect(0, H - 20, W, 12); g.fillRect(0, wy0 - 18, W, 11);                                      // string courses
+    sash(g, 34, wy0, 188, wy1 - wy0, style === 'brownstone' ? '#1f2022' : '#f0ece2', 3, 2);
+    g.fillStyle = band; g.fillRect(28, wy1 + 4, 200, 7);
+  } else if (style === 'boundary') {
+    bricks(g, W, H, base);
+    g.fillStyle = '#d6b88a'; g.fillRect(0, H - 34, W, 10); g.fillRect(0, wy0 - 26, W, 9);                                   // buff bands
+    sash(g, 86, wy0, 84, wy1 - wy0, '#f1eee6', 2, 3);
+    g.fillStyle = '#d6b88a'; g.fillRect(80, wy1 + 4, 96, 7);
+  } else if (style === 'cream') {
+    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.035})`; g.fillRect(rnd() * W, rnd() * H, 3, 3); }
+    g.fillStyle = shade(base, 0.9); g.fillRect(0, H - 12, W, 6); g.fillRect(64, wy0 - 22, 128, 8);                           // cornice + hood
+    g.fillStyle = shade(base, 0.82); g.fillRect(68, wy0 - 8, 120, wy1 - wy0 + 16);                                          // architrave
+    sash(g, 76, wy0, 104, wy1 - wy0, '#f6f3ec', 2, 4);
+  } else if (style === 'teagrid') {
+    bricks(g, W, H, base);
+    g.fillStyle = '#efece6'; g.fillRect(26, 0, 204, H);                                                                        // white frame between the brick piers
+    glassFill(g, 34, 10, 188, H - 66, '#2a353d');
+    g.fillStyle = '#efece6'; for (const x of [96, 160]) g.fillRect(x - 3, 10, 6, H - 66); g.fillRect(34, 80, 188, 5);
+    g.fillStyle = '#e6e2da'; g.fillRect(26, H - 52, 204, 46);                                                                  // spandrel
+  } else if (style === 'tiled70s') {
+    g.fillStyle = base; g.fillRect(0, 0, W, H); g.strokeStyle = '#bdbcb7'; g.lineWidth = 1.2;
+    for (let x = 0; x <= W; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    for (let y = 0; y <= H; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+    g.fillStyle = '#6e6e6a'; g.fillRect(40, wy0 - 6, 176, wy1 - wy0 + 12);                                                     // reveal in shade
+    glassFill(g, 50, wy0 + 4, 166, wy1 - wy0 - 6, '#1f2a30');
+  } else if (style === 'charcoalgrid') {
+    bricks(g, W, H, base);
+    g.fillStyle = '#9a9a98'; g.fillRect(26, 14, 204, H - 44);
+    glassFill(g, 32, 20, 192, H - 56, '#22303a');
+    g.fillStyle = '#9a9a98'; g.fillRect(126, 20, 4, H - 56);
+  } else if (style === 'buffmodern') {
+    bricks(g, W, H, base);
+    g.fillStyle = shade(base, 0.7); g.fillRect(64, wy0 - 10, 128, wy1 - wy0 + 20);
+    g.fillStyle = '#7d5030'; g.fillRect(70, wy0 - 4, 116, wy1 - wy0 + 8);
+    glassFill(g, 76, wy0 + 2, 104, wy1 - wy0 - 4, '#26313a');
+  } else if (style === 'tube') {
+    g.fillStyle = base; g.fillRect(0, 0, W, H);
+    for (let x = 0; x < W; x += 6) { g.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.04})`; g.fillRect(x, 0, 2, H); }
+    glassFill(g, 18, 60, 150, 70, '#1d262c');
+    g.fillStyle = '#b5232b'; g.fillRect(186, 40, 52, H - 52); glassFill(g, 194, 60, 36, 60, '#1d262c');                       // red doors
+    for (let i = 0; i < 26; i++) { g.fillStyle = `hsla(${rnd() * 360},70%,55%,.5)`; g.fillRect(rnd() * W, 140 + rnd() * 100, 10 + rnd() * 40, 4 + rnd() * 12); } // graffiti
+  } else if (['redbrick', 'stock', 'darkbrick'].includes(style)) {
     bricks(g, W, H, base);
     const warehouse = style === 'darkbrick';
     const x0 = warehouse ? 40 : 72, x1 = warehouse ? 216 : 184;
@@ -102,6 +161,18 @@ export function shopTexture(style) {
   g.fillStyle = shade(base, 0.75); g.fillRect(14, rise, W - 28, H - rise);                   // stall riser
   MASK.fillStyle = '#000'; MASK.fillRect(W / 2 - 2, 0, 4, H); MASK.fillStyle = '#999'; MASK.fillRect(14, fasc, W - 28, fascH); // the fascia glows a little
   MASK = null; return { map: tex(c), mask: tex(mc) };
+}
+
+// a shipping container's side: corrugated steel, with a coloured sign band now and then
+export function containerTexture(kind) {
+  const W = 256, H = 128, c = canvas(W, H), g = c.getContext('2d');
+  const base = ['#1b1c1e', '#1b1c1e', '#26292c', '#1b1c1e', '#2d3a33', '#1b1c1e'][kind % 6];
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 8) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(x, 0, 3, H); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x + 4, 0, 2, H); }
+  g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, W, 6); g.fillRect(0, H - 6, W, 6); g.fillRect(0, 0, 6, H); g.fillRect(W - 6, 0, 6, H);
+  if (kind % 3 !== 2) { const cols = ['#f2f2f2', '#e94e3c', '#f5c242', '#43b7a6', '#f2f2f2', '#d64c9b']; g.fillStyle = cols[kind % cols.length]; g.fillRect(24, 14, W - 48, 22); }
+  if (kind % 2 === 0) { glassFill(g, 30, 46, W - 60, 70, '#2b3640'); g.fillStyle = '#111'; g.fillRect(W / 2 - 2, 46, 4, 70); }
+  return tex(c);
 }
 
 export function roofTexture() {

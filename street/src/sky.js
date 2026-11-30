@@ -161,7 +161,7 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
     // lit windows: offices in the working day, homes in the evening, few in the small hours; shops until late
     const h = londonHours(date);
     const busy = h >= 7 && h < 19 ? 0.55 : h >= 19 && h < 23.5 ? 0.45 : h >= 5.5 && h < 7 ? 0.3 : 0.16;
-    NIGHT.uLit.value = Math.max(1 - day, cloud * day * 0.38 * (h >= 8 && h < 18 ? 1 : 0));
+    NIGHT.uLit.value = Math.max(1 - day, Math.max(0, cloud - 0.7) * day * 1.2 * (h >= 8 && h < 18 ? 1 : 0)); // (only gloomy days light the offices)
     NIGHT.uFrac.value = busy; NIGHT.uShopFrac.value = h >= 8 && h < 22.5 ? 0.92 : 0.15;
 
     // lamps on at dusk

@@ -184,6 +184,64 @@ for b in raw_b:
                           'id': b['id'], 'n': k.get('name', ''), 'roof': 'pitch' if rl and lv <= 5 and pp.area < 900 else 'flat',
                           'tint': (h >> 8) % 1000 / 1000})
 
+# ---------------------------------------------------------------- the look of each building, from the street survey
+# (Street View, Nov 2026: each street's character, plus the specific buildings checked one by one)
+OVERRIDE = {
+    164599244: 'whitewarehouse',   # 36-42 New Inn Yard, the office: painted white, steel factory windows
+    157021554: 'stockcrittall',    # opposite on New Inn Yard: stock brick, tall black metal windows
+    164470304: 'buffmodern',       # 29 New Inn Yard (Frame)
+    164600034: 'charcoalgrid',     # 168 Shoreditch High St: charcoal brick grid, big square windows
+    273244686: 'teagrid',          # the Tea Building
+    157314600: 'tiled70s',         # Colt House, 20 Great Eastern St
+    414133733: 'cream', 164600039: 'cream', 414133730: 'stocksash',  # Shoreditch High St at Holywell Lane
+    157314605: 'brownstone',       # The Mission, Holywell Lane
+    195669384: 'boxpark',          # Boxpark Shoreditch: stacked shipping containers
+    205296758: 'tube', 205296761: 'tube', 205296762: 'tube', 205296763: 'tube',  # Village Underground's Tube carriages
+    164472103: 'stocksash',        # Shoreditch Telephone Exchange
+}
+STREET_LOOKS = {
+    'Shoreditch High Street': ['stocksash', 'cream', 'stocksash', 'redsash', 'charcoalgrid', 'stocksash', 'cream'],
+    'Great Eastern Street': ['brownstone', 'banded', 'brownstone', 'stocksash', 'banded'],
+    'Curtain Road': ['banded', 'redsash', 'brownstone', 'stockcrittall', 'banded'],
+    'Old Street': ['stocksash', 'redsash', 'brownstone'],
+    'Redchurch Street': ['redsash', 'stocksash', 'cream', 'stockcrittall', 'redsash'],
+    'Bethnal Green Road': ['stocksash', 'redsash', 'cream'],
+    'Commercial Street': ['brownstone', 'stocksash', 'redsash'],
+}
+WAREHOUSE_STREETS = {'New Inn Yard', 'Rivington Street', "Bateman's Row", 'Charlotte Road', 'Hearn Street', 'Scrutton Street', 'Holywell Lane',
+                     'Plough Yard', 'Luke Street', 'Leonard Street', 'New Inn Street', 'New Inn Broadway', 'Anning Street', 'Bowl Court', 'Curtain Place',
+                     'Hewett Street', 'Chance Street', 'Ebor Street', 'Whitby Street', 'Fairchild Street', 'King John Court', 'Garden Walk'}
+BOUNDARY = {'Arnold Circus', 'Calvert Avenue', 'Navarre Street', 'Ligonier Street', 'Montclare Street', 'Camlet Street', 'Old Nichol Street',
+            'Hocker Street', 'Rochelle Street', 'Club Row', 'Swanfield Street', 'Virginia Road', 'Palissy Street', 'Sonning Street', 'Boundary Street'}
+named_lines = [(ri['k']['name'], ri['line']) for ri in road_info if ri['k'].get('name')]
+nl_tree = STRtree([l for _, l in named_lines])
+KEEP = {'glass', 'modern', 'concrete', 'stone', 'kiosk'}
+for b in buildings:
+    p = Polygon(b['o']); c = p.centroid
+    if b['id'] in OVERRIDE:
+        b['s'] = OVERRIDE[b['id']]; b['shop'] = b['shop'] and b['s'] not in ('boundary', 'tiled70s', 'whitewarehouse', 'stockcrittall', 'teagrid', 'charcoalgrid', 'buffmodern') or b['id'] == 164600034; continue
+    if b['s'] in KEEP or b['t'] > 32: continue
+    i = nl_tree.nearest(c); street, line = named_lines[i]
+    if p.distance(line) > 14: street = None
+    h = hsh(b['id'])
+    if street in BOUNDARY and c.x > 95 and c.y < 10: b['s'] = 'boundary'
+    elif street in STREET_LOOKS: b['s'] = STREET_LOOKS[street][h % len(STREET_LOOKS[street])]
+    elif street in WAREHOUSE_STREETS: b['s'] = ['stockcrittall', 'brownstone', 'redsash', 'whitewarehouse', 'stocksash', 'stockcrittall'][h % 6]
+    elif c.x > 95 and c.y < -40: b['s'] = 'boundary'
+    else: b['s'] = ['stocksash', 'redsash', 'stockcrittall', 'brownstone', 'redbrick', 'stock'][h % 6]
+    if b['s'] == 'charcoalgrid' and b['t'] < 15: b['s'] = 'stocksash'
+    b['shop'] = b['shop'] and b['s'] not in ('boundary', 'tiled70s', 'whitewarehouse', 'stockcrittall')
+# the Tube carriages sit on the roof of the Holywell Lane building
+for b in buildings:
+    if b['s'] == 'tube': b['b'] = 8.4; b['t'] = 11.2; b['shop'] = False; b['roof'] = 'flat'
+    if b['s'] == 'boxpark':
+        r = Polygon(b['o']).minimum_rotated_rectangle; pts = list(r.exterior.coords)[:4]
+        e1 = (pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); e2 = (pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+        L1, L2 = math.hypot(*e1), math.hypot(*e2)
+        ax = e1 if L1 >= L2 else e2
+        b['obb'] = [r1(r.centroid.x), r1(r.centroid.y), round(math.atan2(ax[1], ax[0]), 4), r1(max(L1, L2)), r1(min(L1, L2))]
+        b['shop'] = False
+
 foot = unary_union([Polygon(b['o'], b['h']).buffer(0) for b in buildings if b['b'] < 2])
 
 # ---------------------------------------------------------------- green + special ground

@@ -132,7 +132,8 @@ export function buildWorld(S, { perObject = false } = {}) {
   }
 
   // ---------------- materials
-  const STY = ['redbrick', 'stock', 'darkbrick', 'render', 'stone', 'concrete', 'modern', 'glass', 'kiosk'];
+  const STY = ['redbrick', 'stock', 'darkbrick', 'render', 'stone', 'concrete', 'modern', 'glass', 'kiosk',
+    'stocksash', 'redsash', 'stockcrittall', 'whitewarehouse', 'brownstone', 'banded', 'cream', 'boundary', 'teagrid', 'tiled70s', 'charcoalgrid', 'buffmodern', 'tube'];
   for (const s of STY) {
     const f = TX.facadeTexture(s), sh = TX.shopTexture(s);
     litWindows(std('wall_' + s, { map: f.map, emissiveMap: f.mask, roughness: s === 'glass' ? 0.25 : s === 'modern' ? 0.5 : 0.92, metalness: s === 'glass' ? 0.35 : 0 }), false);
@@ -153,6 +154,7 @@ export function buildWorld(S, { perObject = false } = {}) {
   std('railing', { map: TX.railingTexture(), alphaTest: 0.5, transparent: false, side: THREE.DoubleSide, roughness: 0.5 });
   std('hoarding', { map: TX.hoardingTexture(), side: THREE.DoubleSide });
   std('props', { roughness: 0.6 });
+  for (let k = 0; k < 6; k++) std('container' + k, { map: TX.containerTexture(k), roughness: 0.55, metalness: 0.2, vertexColors: false });
 
   // ---------------- ground layers
   const kerbMat = mats.kerb, paveMat = mats.pave;
@@ -181,8 +183,9 @@ export function buildWorld(S, { perObject = false } = {}) {
 
   // ---------------- buildings
   for (const b of S.buildings) {
+    if (b.s === 'boxpark' && b.obb) { boxpark(b); continue; }
     const rings = [b.o, ...b.h];
-    const top = b.t + (b.t < 60 ? 0.9 : 0), base = b.b;
+    const top = b.t + (b.t < 60 && b.s !== 'tube' ? 0.9 : 0), base = b.b;
     const glassy = b.s === 'glass' || b.s === 'modern';
     const f = 0.84 + b.tint * 0.3, col = tinted(0xffffff, f, (b.tint - 0.5) * 0.02).toArray();
     const up = new Quads(0.05 + b.tint * 0.9), shop = new Quads(0.05 + b.tint * 0.9);
@@ -194,7 +197,7 @@ export function buildWorld(S, { perObject = false } = {}) {
       const mx = (ax + bx) / 2, mz = (az + bz) / 2;
       if (pip(rings, mx + nx * 0.05, mz + nz * 0.05)) { [ax, az, bx, bz] = [bx, bz, ax, az]; } // keep the face pointing out
       const nb = glassy ? L / 3.2 : Math.max(1, Math.round(L / 3.2));
-      const vOf = (y) => (glassy ? y / FLOOR : (y - GROUND) / FLOOR);
+      const vOf = (y) => (b.s === 'tube' ? (y - base) / (top - base) : glassy ? y / FLOOR : (y - GROUND) / FLOOR);
       if (shopTop > base) shop.quad([ax, base, az, 0, 0], [bx, base, bz, nb, 0], [bx, shopTop, bz, nb, 1], [ax, shopTop, az, 0, 1], col);
       const y0 = Math.max(base, shopTop);
       if (top > y0) up.quad([ax, y0, az, 0, vOf(y0)], [bx, y0, bz, nb, vOf(y0)], [bx, top, bz, nb, vOf(top)], [ax, top, az, 0, vOf(top)], col);
@@ -217,6 +220,28 @@ export function buildWorld(S, { perObject = false } = {}) {
     addMulti(b.n ? `Building_${b.n.replace(/[^\w]+/g, '_')}_${b.id}` : `Building_${b.id}`, parts);
     if (base < 2) addSolidPoly(rings, top);
   }
+
+  // Boxpark: two storeys of shipping containers along its footprint, the upper row set back behind a walkway
+  function boxpark(b) {
+    const [cx, cz, ang, L, D] = b.obb, CL = 6.06, CW = 2.44, CH = 2.59;
+    const ux = Math.cos(ang), uz = Math.sin(ang), vx = -uz, vz = ux;
+    const n = Math.max(1, Math.floor(L / CL)), rows = Math.max(1, Math.min(4, Math.floor(D / CW)));
+    let k = hashN(b.id);
+    for (let lvl = 0; lvl < 2; lvl++) for (let r = 0; r < rows - (lvl ? 1 : 0); r++) for (let i = 0; i < n; i++) {
+      const al = -L / 2 + CL * (i + 0.5) + (L - n * CL) / 2, ac = -D / 2 + CW * (r + 0.5) + (lvl ? CW : 0);
+      const g = finish(new THREE.BoxGeometry(CL - 0.04, CH, CW - 0.04));
+      g.rotateY(-ang); g.translate(cx + ux * al + vx * ac, lvl * CH + CH / 2, cz + uz * al + vz * ac);
+      k = (k * 1103515245 + 12345) >>> 0;
+      add('container' + (k % 6), mats['container' + (k % 6)], g, `Boxpark_container_${lvl}_${r}_${i}`);
+    }
+    // the walkway rail along the upper deck's front edge
+    const rl = new Quads(), y = CH + 1.0, e = -D / 2 + 0.1;
+    const A = [cx - ux * L / 2 + vx * e, cz - uz * L / 2 + vz * e], B = [cx + ux * L / 2 + vx * e, cz + uz * L / 2 + vz * e];
+    rl.quad([A[0], CH, A[1], 0, 0], [B[0], CH, B[1], L / 0.8, 0], [B[0], y, B[1], L / 0.8, 1], [A[0], y, A[1], 0, 1]);
+    add('railing', mats.railing, rl.geo(), 'Boxpark_walkway_rail');
+    addSolidPoly([b.o], CH * 2);
+  }
+  function hashN(n) { let h = n >>> 0; h ^= h >>> 16; h = Math.imul(h, 0x45d9f3b) >>> 0; h ^= h >>> 16; return h >>> 0; }
 
   // ---------------- road markings
   const paint = new Quads();
