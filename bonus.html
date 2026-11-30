@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Muddy on the Loose! · The bonus rounds</title>
+<!-- The bonus rounds from "Muddy on the Loose!" on their own, one after another, in the order they're hidden in the game. -->
+<style>
+  html,body{margin:0;height:100%;background:#120a06;color:#fff;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+  canvas{image-rendering:pixelated;image-rendering:crisp-edges;max-width:100vw;max-height:100vh;aspect-ratio:4/3;width:min(100vw,133.33vh);height:auto;display:block}
+  #help{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);font-size:13px;opacity:.6;white-space:nowrap}
+  #pad{position:fixed;inset:auto 0 0 0;display:none;justify-content:space-between;padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+  #pad div{display:grid;gap:8px}
+  #pad button{width:62px;height:62px;border-radius:50%;border:2px solid #fff6;background:#fff2;color:#fff;font:700 18px system-ui;touch-action:none}
+  #snd{position:fixed;bottom:10px;right:10px;background:#fff2;color:#fff;border:1px solid #fff4;border-radius:99px;padding:7px 12px;font:600 13px system-ui;cursor:pointer}
+  @media (pointer:coarse){ #pad{display:flex} #help{display:none} #snd{bottom:auto;top:10px} }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<button id="snd" type="button">♪ Sound on</button>
+<div id="help">Arrows to move · Space to jump · X to bark</div>
+<div id="pad">
+  <div style="grid-template-columns:repeat(3,62px)"><span></span><button data-k="up">▲</button><span></span><button data-k="left">◀</button><button data-k="down">▼</button><button data-k="right">▶</button></div>
+  <div style="grid-template-columns:62px 62px;align-content:end"><button data-k="bark">X</button><button data-k="jump">A</button></div>
+</div>
+<script type="module">
+import { makeGame } from './dogrun.js';
+let ac = null, soundOn = true;
+const snd = document.getElementById('snd');
+snd.onclick = () => { soundOn = !soundOn; snd.textContent = soundOn ? '♪ Sound on' : '♪ Sound off'; };
+function beep(kind){ // the arcade bleeps
+  if(!soundOn) return;
+  try{ ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if(ac.state === 'suspended') ac.resume(); }catch(e){ return; }
+  const a = ac, t = a.currentTime;
+  const tone = (f0, f1, dur, type = 'square', vol = .05, at = 0) => { const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t + at); o.frequency.exponentialRampToValueAtTime(f1, t + at + dur); g.gain.setValueAtTime(vol, t + at); g.gain.exponentialRampToValueAtTime(.0001, t + at + dur); o.connect(g).connect(a.destination); o.start(t + at); o.stop(t + at + dur + .02); };
+  if(kind === 'jump') tone(520, 900, .09);
+  if(kind === 'point') tone(1200, 1500, .06, 'square', .04);
+  if(kind === 'start'){ tone(523, 523, .08, 'square', .05, 0); tone(659, 659, .08, 'square', .05, .09); tone(784, 784, .14, 'square', .05, .18); }
+  if(kind === 'crash'){ tone(220, 50, .35, 'sawtooth', .07); tone(160, 40, .4, 'square', .05, .05); }
+  if(kind === 'stomp'){ tone(300, 900, .08, 'square', .05); tone(900, 1300, .06, 'square', .04, .07); }
+  if(kind === 'bark'){ tone(420, 180, .09, 'sawtooth', .08); tone(380, 160, .1, 'sawtooth', .07, .13); }
+  if(kind === 'boing') tone(180, 700, .22, 'sine', .07);
+  if(kind === 'splash') tone(900, 200, .15, 'triangle', .04);
+  if(kind === 'zoom') [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f, .07, 'square', .045, i * .06));
+  if(kind === 'clear') [784, 988, 1175, 1568].forEach((f, i) => tone(f, f, .1, 'square', .05, i * .1));
+}
+const game = makeGame(beep, () => {}, { bonus: true });
+document.getElementById('wrap').append(game.canvas);
+window.Muddy = game;
+const KEYS = { Space: 'jump', Enter: 'jump', ArrowUp: 'up', KeyW: 'up', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowDown: 'down', KeyS: 'down', KeyX: 'bark', KeyB: 'bark', KeyE: 'bark', ShiftLeft: 'bark', ShiftRight: 'bark' };
+addEventListener('keydown', e => { const k = KEYS[e.code]; if(!k) return; e.preventDefault(); if(!e.repeat) game.input(k, true); });
+addEventListener('keyup', e => { const k = KEYS[e.code]; if(k && k !== 'bark') game.input(k, false); });
+addEventListener('blur', () => { for(const k of ['left', 'right', 'up', 'down', 'jump']) game.input(k, false); });
+game.canvas.addEventListener('pointerdown', () => { game.input('jump', true); setTimeout(() => game.input('jump', false), 150); });
+for(const b of document.querySelectorAll('#pad button')){
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); game.input(k, true); });
+  for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => { if(k !== 'bark') game.input(k, false); });
+}
+let last = performance.now();
+(function frame(now){ game.update((now - last) / 1000); last = now; requestAnimationFrame(frame); })(last);
+</script>
+</body>
+</html>

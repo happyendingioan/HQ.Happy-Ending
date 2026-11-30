@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security Room</title>
+<style>
+  /* VOICE: a quiet, slightly grubby night shift. IDEA: the security desk, seen from the chair.
+     PICTURE: the room itself, full frame. COLOUR and TYPE: phosphor green on near-black, a plain mono for the HUD.
+     LAYOUT: the scene fills whatever it's embedded in; one small hint and a sound switch on top. */
+  html, body { margin: 0; height: 100%; background: #050807; overflow: hidden; }
+  #cctv { position: fixed; inset: 0; }
+  #cctv canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
+  .hud { position: absolute; font: 13px/1.3 "VT323", ui-monospace, Menlo, Consolas, monospace; color: #9fe6a8; text-shadow: 0 0 6px #2a7a3a; pointer-events: none; }
+  #hint { left: 50%; bottom: 14px; transform: translateX(-50%); background: #000b; padding: 6px 12px; border-radius: 3px; width: max-content; max-width: calc(100% - 130px); text-align: center; font-size: 16px; transition: opacity 1.2s; }
+  #hint.gone { opacity: 0; }
+  #sound { right: 10px; bottom: 10px; pointer-events: auto; width: 44px; height: 44px; border: 1px solid #2c5a36; background: #000a; border-radius: 3px; cursor: pointer; display: grid; place-items: center; }
+  #sound:focus-visible { outline: 2px solid #9fe6a8; }
+  #sound svg { width: 22px; height: 22px; stroke: #9fe6a8; fill: none; stroke-width: 2; }
+  #sound .wave { display: none; } #sound.on .wave { display: inline; } #sound.on .x { display: none; }
+  #err { inset: 0; display: none; place-items: center; text-align: center; font-size: 20px; }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }</script>
+<script>
+  /* ============ YOUR CAMERAS ============
+     One line per screen, top row left to right, then the bottom row (6 screens).
+     src:   a short video loop (mp4, muted, about 10-30 s). Leave it out and the screen shows a made-up feed instead.
+     cam:   the camera number in the corner.   name: the label in the other corner.
+     scene: what the made-up feed shows when there's no video: 'desk', 'phone', 'kitchen', 'corridor', 'meeting' or 'racks'. */
+  window.CCTV = {
+    feeds: [
+      { cam: 'CAM 01', name: 'STUDIO',     scene: 'desk',     /* src: 'videos/ross.mp4' */ },
+      { cam: 'CAM 02', name: 'KITCHEN',    scene: 'kitchen'  },
+      { cam: 'CAM 03', name: 'CORRIDOR',   scene: 'corridor' },
+      { cam: 'CAM 04', name: 'DESK 2',     scene: 'phone'    },
+      { cam: 'CAM 05', name: 'DESK 3',     scene: 'desk'     },
+      { cam: 'CAM 06', name: 'MEETING RM', scene: 'meeting'  },
+    ],
+    look: 'green',   // the screens: 'green' (phosphor), 'mono' (black and white) or 'colour'
+    fps: 12,         // CCTV frame rate: lower is choppier
+    lines: 240,      // the room's chunky pixels: lower is chunkier
+  };
+</script>
+</head>
+<body>
+<div id="cctv">
+  <canvas aria-label="A security room at night: a desk with a bank of CCTV monitors. Move to look around; click a screen to lean in."></canvas>
+  <div id="hint" class="hud">Move to look around · click a screen to lean in</div>
+  <script>if(parent !== window) document.getElementById('hint').textContent = 'Move to look around · click a screen to lean in · Esc to leave';</script>
+  <button id="sound" class="hud" aria-label="Sound off" title="Sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button>
+  <div id="err" class="hud">NO SIGNAL<br><small>This needs WebGL, which this browser has turned off.</small></div>
+</div>
+<script type="module" src="cctv.js"></script>
+</body>
+</html>

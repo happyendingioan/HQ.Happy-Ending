@@ -1,0 +1,202 @@
+THE HAPPY ROOMS
+===============
+(Formerly Upby'ere.) Live at https://happy-rooms.pages.dev
+
+TRY IT ON YOUR OWN COMPUTER
+  Open index.html in Chrome or Edge and click "Just me, no call".
+  (Snapshots of the built-in pictures only work once it's hosted. Browsers block them for pages opened as a file.)
+
+PUT IT ONLINE FOR COLLEAGUES
+  Drag this whole "upbyere" folder onto https://app.netlify.com/drop (free).
+  Share the address it gives you with #your-room-name on the end, e.g.
+  https://something.netlify.app/#friday-social
+  The first person in opens the room. Everyone after that knocks, and everyone inside votes:
+  half or more saying yes lets them in; otherwise they stay in the hallway and can knock again.
+
+THE HALLWAY (landing page)
+  Everyone arrives in a 3D hallway (hall.js). Move the mouse to look around (drag on phones), type your name on
+  the floating card and click the door to knock. When you're let in, the door opens onto the live meeting and you
+  walk through. The framed pictures are the first four scenes in scenes/scenes.js, and the plaque shows the room.
+  If a browser can't do 3D, it falls back to the simple sign-in card automatically.
+  It's done out like the backrooms: yellow wallpaper, damp carpet, humming strip lights (one flickers).
+  Turn round and the corridor at the back goes round a corner... and you're back in the same hallway.
+  It loops for ever, in both directions. There are also two left turns into a little maze of passages
+  (with an EXIT sign that lies). Every way through it brings you back out of the right-hand wall... of the same hallway.
+  The maze layout is the MAZE grid in hall.js: '.' is passage, '#' is solid.
+  It's drawn in a 32-bit console style (chunky pixels, wobbly polygons, dithered colours). Turn that off, or make
+  it more or less chunky, with retro and retroLines in hallway/hallway.js.
+  Walk with the arrow keys / W A S D, Space to jump, C to crouch (to see the low-down pictures).
+  On a computer, click anywhere in the hallway to look round with the mouse like a shooter game (a dot marks the
+  middle; click to use whatever it's on); Esc gives you the pointer back. On phones, hold ▲ / ▼ to walk and drag the picture to turn round. Things to do while you wait to be let in:
+  - the TV: walk up and press E (or click it) to see the agency's landing page, with a button to open the site
+  - the arcade: "Late for the Meeting" (arcade.js), an original game starring Biscuit the dog.
+    Space/↑ jump, ↓ duck, Esc to leave. The cabinet art and the game share the same dog, so they match.
+  - the water cooler: press E (or click it), then click the blue tap for a cup of water or the red tap for a glass
+    of red wine (or ← / →). Three glasses and you're drunk for 30 seconds; every glass after that adds 10 more,
+    and every cup of water takes 10 off. Drunk, the hallway swims and you stagger; it follows you into the
+    meeting too (and survives a reload): the page sways and your mouse pointer drifts and lags, and clicks land
+    where the wobbly pointer is. Sober up completely and the count starts again.
+  Change the hallway pictures and the TV's website and picture in hallway/hallway.js.
+  The door: a sliding sign shows whether anyone's in, live. Red "In a meeting" means knock and wait to be let in;
+  green "Available" means nobody's there and you'll walk straight in. The metal plaque beside the door says
+  "Office of Ross Popejoy": change it with nameplate in hallway/hallway.js.
+  Jumping: Space (or the Jump button on phones) jumps. Along the long corridor at the back there's stuff lying about (a fallen
+  filing cabinet, a wet-floor sign, a box, a bucket): jump over them for 10 points each, or land on top. Best score is kept in
+  the browser. The obstacle list is OBST in hall.js.
+  The mirror: walk up and press E (or tap it) and ask it a yes-or-no question. It's a magic 8-ball and answers
+  with one of the 20 classic replies. The question isn't sent or saved anywhere.
+  Knocking: each click on the door plays one of the recorded knocks in sounds/ (knock-1.wav to knock-5.wav),
+  cut from a single recording, shuffled so the same one never plays twice in a row. The room hears the same
+  knocks, muffled through the door. Swap them for your own by replacing the files or editing knocks in
+  hallway/hallway.js.
+
+LETTING THE WEBSITE PLAY ON THE TV
+  At the moment happyendingagency.co.uk tells browsers not to show it inside other sites, so the TV shows a
+  screenshot (hallway/tv-landing.jpg) instead. To browse the real site on the TV:
+  1. On the agency website's hosting, add this response header:
+       Content-Security-Policy: frame-ancestors 'self' https://happy-rooms.pages.dev https://*.happy-rooms.pages.dev
+     and remove any X-Frame-Options header.
+  2. In hallway/hallway.js set embed: true.
+  To update the screenshot, save a new 16:9 image over hallway/tv-landing.jpg.
+
+IF A ROOM SAYS SOMEONE'S IN BUT NOBODY IS
+  The knocking message names who's inside ("Waiting for Ioan to let you in"). If that's you, it's an old tab:
+  joining from a new tab in the same browser moves your call over and the old tab says so. Tabs that lose their
+  connection (a laptop that slept) let go of the room by themselves, anyone listed who doesn't answer the door
+  is skipped, and if nobody answers at all you're let in once the room clears (usually under a minute).
+  Someone alone in a room with the tab hidden for 10 minutes leaves automatically. When a knock arrives in a
+  background tab, the tab's title says "🔔 ... wants to join".
+
+BUSINESS CARDS (hallway)
+  With the mouse locked (or tapping on a phone), clicking at nothing in particular flicks one of your business cards
+  (your name, a random 90s title). They fly spinning like a frisbee, with a little lift and a curve, bounce off
+  walls and furniture, and settle on the floor. Up to 40 lie about; the oldest tidy themselves away.
+
+THE HALLWAY GAME (hallgame.js)
+  Shelves and side tables turn up in different places every visit (and the jumpable junk in the back corridor
+  moves about too), with odds and ends on them. Knock them off with business cards: 20 points for the tiny things,
+  15, 10 or 5 as they get bigger; jumping over the junk is still 10. Clear the lot and a fresh set appears.
+  100 points: the KITCHEN opens (end of the back corridor, left). Coffee: each makes you a bit quicker and your cards
+  faster, but the fifth gives you the jitters (shaking screen, dark edges, 30 seconds). The fridge has beers (same as
+  the wine) and Ross's sandwich (20 points).
+  200 points: the TOILETS open (end of the back corridor, right). Click a loo to start a private meeting in that
+  cubicle: a room of its own for two (a third is told it's engaged). One wall is for drawing on (click and drag,
+  pick a colour from the dots); drawings are saved per office and everyone sees them. Saved in the same Cloudflare
+  KV storage as the snapshots and scenes (the SCENES binding), via functions/api/wall.js. Without that binding the
+  wall still works, but only for you, until you leave.
+
+CONTROLLERS, VR AND HEAD CONTROL
+  A console controller works in the hallway (left stick walk, right stick look, A jump, B crouch, X use/knock,
+  right trigger flick a card) and in the boardroom (either stick looks about).
+  In the boardroom your character's head follows where you look, on everyone else's screen.
+  Phone VR (boardroom): on phones there's a VR button. It goes full screen with a picture for each eye, for the
+  slot-in phone headsets, and you look about by moving your head. Tap to re-centre; ✕ to come out.
+  The name card shows a 3D preview of you in your outfit; Shuffle outfit until you like it.
+
+THE BOARDROOM (the meeting room in 3D)
+  boardroom.js and characters.js. In a call, the Boardroom view (the default) puts everyone round a big table in a
+  PSX-style 3D boardroom. Each person is one of five low-poly characters (two men, three women; models/people,
+  converted from the bought FBX models to small .glb files), picked at random per person and kept in their browser.
+  They wear suits: models/people/<model>_suit.png is a map baked from each 3D model (which garment every texel is,
+  its fabric shading, where pinstripes go), so jackets have long sleeves, lapels, buttons and pockets, with the shirt
+  at the collar, V and cuffs. Colours are put on per person: men in matching suits (pinstripes sometimes) with a shirt
+  and a loud tie (pinstripes run down the sleeves too, drawn by the shader as the men's arms have little texture).
+  Women are in 80s power dressing over high-waisted pleated trousers (belted, creased, turned up, tapered to the ankle
+  on the model itself): either a long open double-breasted jacket with wide lapels (often a matching suit, sometimes
+  in a small check, sometimes a bold colour) over a white blouse, or just the blouse tucked in (<model>_blouse.png).
+  Women mostly sit knee over knee and never ankle on knee; men mostly sit upright, sometimes ankle on knee.
+  While someone talks, simple retro gestures go on top of the animation (characters.js, GESTURES): a hand beat, open
+  palms, a jab, a shrug, a table thump when they're loud, and nods; snappy, and stepped at 12 frames a second.
+  Set REPAINT_CLOTHES = false in characters.js to see the models' own clothes. The skin takes the person's skin tone.
+  Their live face is pinned onto the character's face by the eyes and mouth (from the face tracker, sent to everyone
+  ten times a second), so it follows their head, and is blended in with a soft edge.
+  They move with Mixamo animations (models/people/anims.json; the seated idles, standing idle and walk picked for the project, the
+  rest from the team's Mixamo folder), retargeted onto each model's skeleton when the page loads:
+  four ways of sitting (each person gets one), sitting and talking (or getting aggravated) while they speak,
+  walking, standing gesturing, and pointing at the screen while presenting. Heads turn to whoever is talking.
+  Coming in: the hallway door opens onto the 3D boardroom seen from just inside its door (in the middle of the long
+  wall); you walk through, then round to your seat. First person: you look out from your own seat, and everyone sits in the same seats on everyone's screen
+  (seats go in order of peer id, the head of the table first). Drag to look around, scroll to zoom, click someone
+  to look at them, double-click to go back. Talk for over 25 seconds and your character gets up and paces about.
+  Whoever shares their screen goes and presents beside the projector screen. The projector is drawn at full
+  resolution (the rest of the room is low-res and dithered), so shared screens stay sharp; click it to see the
+  share full screen, with a Back to the boardroom button. Everyone picks man or woman with their name; outfits are
+  random per person and kept in their browser (clear 'upbyere-look' for a new one).
+  If the models can't load, it falls back to simpler built-in characters. The Scene and Grid views are still there.
+
+OFFICES
+  Pick a room on the hallway name card (click the room name) or the join form: Ross' Office (the default),
+  Josh's Office, Ioan's Office or Charlotte's Office. One room per person: there are no other rooms. Each office starts on its own
+  Coolidge dogs painting, and the plaque by the door shows whose office it is. Links look like #joshs-office.
+  Change the list, plaques and paintings in rooms in hallway/hallway.js. Coolidge's paintings are public domain.
+
+MOVING THE PICTURE, CARTOON FACES, SNAPSHOTS
+  Move picture (in the call's menu): drag the background about, scroll or pinch to zoom, double-click to go
+  back to automatic framing, Done to save it for everyone. By itself the picture frames itself around its faces.
+  You can also drag a picture or clip from your computer straight onto the call to add it as a scene.
+  Face finding looks for people, animals (the add-on finder) and cartoon faces (big white eyes with pupils,
+  like The Simpsons). Anything it misses can still be added with Adjust spots.
+  Snapshot downloads the picture as before, and also hangs it in the hallway: the 21 picture frames (5 big ones in
+  the hallway, the rest dotted round the maze, some very high, some low, some propped on the floor) show the
+  newest 24 snapshots, topped up with the hallway pictures. Older snapshots are deleted automatically; the
+  backgrounds never are. With the team library on everyone sees them; otherwise only in your own browser.
+  Note that anyone who opens the site sees the snapshots in the hallway.
+
+IN A CALL
+  Mic / Camera          turn yours on and off. Everyone sees a "Muted" label on your tile when your mic is off.
+  Mute (on a tile)      turns that person's mic off for everyone. They can turn it back on themselves.
+  Mute for me           stops you hearing that person. Only affects you.
+  Mute everyone else    for meetings: turns everyone else's mic off.
+  Share screen          shares a screen, window or tab (laptops/desktops only). Your face stays in the scene;
+                        everyone else switches to your screen. One person shares at a time.
+  Chat                  typed messages to everyone in the room. People who join later don't see earlier messages.
+
+INVITE
+  Invite opens a retro phone. Tap the keys like an old phone (2 once = a, twice = b), * types @, # types . / .com / .co.uk.
+  Send opens your email app with the invite and link filled in. Addresses you've sent to are remembered (▲▼).
+
+SAVED SCENES (TEAM LIBRARY)
+  Important: until the team library is switched on, uploads and face-spot changes are saved in your browser,
+  for that exact web address only. Each preview link (like backrooms.upbyere.pages.dev) counts as a different
+  site, so things saved on one won't show on another. Switch the team library on for Production AND Preview
+  (step 2 below) and everything is shared everywhere.
+  Anything added with "+ Add a scene", and any face-spot changes (Adjust spots > Done), are saved for next time.
+  Until the team library is switched on, they're saved in each person's own browser only.
+  To switch on the team library so everyone shares them (one-off, about 5 minutes):
+    1. Cloudflare dashboard > Storage & Databases > KV > Create a namespace. Call it upbyere-scenes.
+    2. Workers & Pages > upbyere > Settings > Bindings > Add > KV namespace.
+       Variable name: SCENES    KV namespace: upbyere-scenes
+       Do this for Production, and for Preview too if you want it on preview links.
+    3. Optional but recommended: Settings > Variables and Secrets > Add, type Secret,
+       name LIBRARY_KEY, value = a team password. People are asked for it once.
+    4. Deployments > redeploy the latest deployment (or push any change) so it takes effect.
+  The footer says "Scenes save to the team library" when it's working.
+
+  scenes/            The default pictures plus scenes.js, which lists them and where the faces go.
+                     The first entry in scenes.js is the one everyone starts on.
+  Add a new default: in the app, click "+ Add a scene", pick the picture, click "Adjust spots",
+                     place the faces, click "Copy spots", paste the line into scenes/scenes.js
+                     and copy the picture into the scenes folder with the same file name.
+  Remove a default:  delete its line in scenes.js.
+  Hand-drawn farm:   it's still in as the last option. To hide it, open index.html, search for
+                     includeDrawnFarm and change true to false.
+
+EXTRAS
+  extras/poker-test-loop.mp4   A test clip that uses green face markers. Add it with "+ Add a scene"
+                               to see faces follow moving heads. "Make a scene" in the app explains
+                               how to make your own in C4D, Blender or After Effects.
+
+CHANGING THE WEB ADDRESS
+  The site's address comes from the Cloudflare project name (upbyere). To get a matching address you can either
+  add a custom domain (Workers & Pages > upbyere > Custom domains), e.g. rooms.happyendingagency.co.uk,
+  or make a new Pages project called happy-rooms from the same GitHub repo (it would then be happy-rooms.pages.dev;
+  redo the SCENES binding on the new project).
+
+PICTURE RIGHTS
+  The knock sounds were cut from a recording you supplied ("door knock" by tanweraman). Check its licence
+  before rolling out (if it came from Pixabay, their licence allows this use).
+  The fonts in fonts/ are free to use: Anton for the logo (SIL OFL 1.1), and for the arcade Luckiest Guy
+  (Apache 2.0) and Press Start 2P (SIL OFL 1.1).
+  Biscuit, the cabinet art and the game are original to The Happy Rooms.
+  Dogs Playing Poker (C. M. Coolidge, 1903) is public domain. Check you're allowed to use the
+  other pictures before rolling this out across the company.
