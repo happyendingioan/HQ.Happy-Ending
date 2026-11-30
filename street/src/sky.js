@@ -144,7 +144,21 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
     bot.lerp(C(0x4a3c2e), (0.35 + cloud * 0.5) * (1 - day)); // the city's orange glow, stronger on low cloud
     skyMat.uniforms.top.value.copy(top); skyMat.uniforms.bot.value.copy(bot);
     scene.fog.color.copy(bot); scene.background.copy(bot);
-    scene.fog.near = THREE.MathUtils.lerp(140, 25, fog); scene.fog.far = THREE.MathUtils.lerp(540, 200, fog);
+    scene.fog.near = THREE.MathUtils.lerp(100, 22, fog); scene.fog.far = THREE.MathUtils.lerp(430, 190, fog); // a bit of haze down the long streets
+    // the sky itself: clouds drifting, the sun's disc and glow
+    const su = skyMat.uniforms; su.uTime.value += dt; su.uCloud.value = cloud; su.uDay.value = day;
+    su.uSunDir.value.copy(towards(alt, az)); su.uSunCol.value.copy(sun.color).multiplyScalar(sunUp ? Math.min(1, elev * 4 + 0.2) : 0);
+    // the San Andreas-style grade for the time and weather (the post pass applies it)
+    const gday = { tint: [1.05, 1.0, 0.9], sat: 1.12, contrast: 1.06, lift: [0.02, 0.015, 0], glow: 0.35, vig: 0.35 };
+    const gdusk = { tint: [1.16, 0.96, 0.8], sat: 1.2, contrast: 1.05, lift: [0.03, 0.01, 0], glow: 0.5, vig: 0.4 };
+    const gnight = { tint: [0.86, 0.96, 1.1], sat: 0.85, contrast: 1.1, lift: [0, 0.012, 0.03], glow: 0.75, vig: 0.5 };
+    const ggrey = { tint: [0.98, 1.0, 1.03], sat: 0.84, contrast: 1.0, lift: [0.01, 0.012, 0.015], glow: 0.3, vig: 0.38 };
+    const grain = { tint: [0.92, 0.98, 1.06], sat: 0.76, contrast: 1.04, lift: [0, 0.01, 0.025], glow: 0.55, vig: 0.45 };
+    const mixg = (a, b, t) => ({ tint: a.tint.map((v, i) => v + (b.tint[i] - v) * t), sat: a.sat + (b.sat - a.sat) * t, contrast: a.contrast + (b.contrast - a.contrast) * t,
+      lift: a.lift.map((v, i) => v + (b.lift[i] - v) * t), glow: a.glow + (b.glow - a.glow) * t, vig: a.vig + (b.vig - a.vig) * t });
+    let gr = mixg(gday, gdusk, dusk); gr = mixg(gr, ggrey, cloud * 0.85 * day); gr = mixg(gr, grain, wet * day); gr = mixg(gr, gnight, 1 - day);
+    state.grade = { tint: new THREE.Vector3(...gr.tint), sat: gr.sat, contrast: gr.contrast, lift: new THREE.Vector3(...gr.lift), glow: gr.glow, vig: gr.vig };
+    state.wet = wet; state.day = day;
 
     // fill light: bright and even under cloud, blue and dim at night
     hemi.intensity = THREE.MathUtils.lerp(0.55, THREE.MathUtils.lerp(0.95, 1.55, cloud), day);

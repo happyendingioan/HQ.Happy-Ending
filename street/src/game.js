@@ -3,9 +3,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildWorld, PAVE } from './world.js';
 import { textBillboard } from './textures.js';
-import { loadPeople, makePerson, animatePerson, PEOPLE, psx } from './people.js';
+import { loadPeople, makePerson, animatePerson, PEOPLE, psx, setSnap } from './people.js';
 import { randomLook } from './looks.js';
 import { makeSky, WEATHER } from './sky.js';
+import { psxSnap, makePost, snapMaterial } from './post.js';
+import { makeAudio } from './audio.js';
+psxSnap(matchMedia('(pointer: coarse)').matches ? 230 : 270); setSnap(snapMaterial);
 
 const $ = (s) => document.querySelector(s);
 // everything the page needs is inlined into index.html (so phone viewers that can't fetch side files still work)
@@ -28,7 +31,6 @@ await new Promise((r) => setTimeout(r, 30));
 // ------------------------------------------------------------------ renderer, scene, light
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.25 : 1.75));
-renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
@@ -42,11 +44,30 @@ const pm = new THREE.PMREMGenerator(renderer);
 
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { top: { value: new THREE.Color(0x5d8fc7) }, bot: { value: HORIZON } },
-  vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-  fragmentShader: 'uniform vec3 top, bot; varying vec3 p; void main(){ gl_FragColor = vec4(mix(bot, top, pow(clamp(p.y*1.6,0.,1.),0.7)),1.); }',
+  uniforms: { top: { value: new THREE.Color(0x5d8fc7) }, bot: { value: HORIZON.clone() }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0) },
+    uCloud: { value: 0.4 }, uTime: { value: Math.random() * 500 }, uDay: { value: 1 } },
+  vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+  fragmentShader: `uniform vec3 top, bot, uSunDir, uSunCol; uniform float uCloud, uTime, uDay; varying vec3 p;
+    float h(vec2 q){ return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+    float fbm(vec2 q){ float s = 0., a = .5; for(int i = 0; i < 5; i++){ s += a * n(q); q *= 2.03; a *= .5; } return s; }
+    void main(){
+      vec3 d = normalize(p);
+      vec3 col = mix(bot, top, pow(clamp(d.y * 1.6, 0., 1.), .7));
+      float sd = max(dot(d, normalize(uSunDir)), 0.);
+      col += uSunCol * (pow(sd, 700.) * 3.0 + pow(sd, 10.) * .22) * (1. - uCloud * .85);
+      if(d.y > 0.0){
+        vec2 uv = d.xz / (d.y + .12) * 1.3 + vec2(uTime * .004, uTime * .0015);
+        float c = fbm(uv), cov = mix(.62, .3, uCloud);
+        float m = smoothstep(cov, cov + .25, c) * smoothstep(0., .15, d.y);
+        vec3 cc = mix(vec3(.2, .17, .15) + vec3(.16, .1, .05) * uCloud, vec3(1.) * mix(1., .76, uCloud), uDay);
+        cc += uSunCol * pow(sd, 5.) * .35 * uDay;
+        col = mix(col, cc * (.78 + .32 * c), m * mix(.8, .96, uCloud));
+      }
+      gl_FragColor = vec4(col, 1.);
+    }`,
 }));
-scene.add(sky); sky.material.uniforms.top.value = new THREE.Color(0x5d8fc7); sky.material.uniforms.bot.value = HORIZON.clone();
+scene.add(sky);
 
 // natural daylight: a low-ish afternoon sun from the south-west with real shadows (cascaded, so they stay sharp near you
 // and still reach the far end of the street), and sky light filling the shade
@@ -64,7 +85,10 @@ scene.add(sun, sun.target);
 const W = buildWorld(S);
 scene.add(W.root);
 scene.background = HORIZON.clone();
+for (const k of ['props', 'text', 'railing', 'container0', 'container1', 'container2', 'container3', 'container4', 'container5']) if (W.mats[k]) snapMaterial(W.mats[k]);
 const SKY = makeSky({ scene, renderer, sun, hemi, skyMat: sky.material, W, touch });
+const POST = makePost(renderer, scene, camera, { touch });
+const AUDIO = makeAudio();
 { // ?time=21:30&weather=rain to start at a given time and weather
   const q = new URLSearchParams(location.search), t = q.get('time'), w = q.get('weather');
   if (t && /^\d{1,2}(:\d{2})?$/.test(t)) { const [hh, mm = 0] = t.split(':').map(Number); SKY.setTime(hh + mm / 60); }
@@ -286,7 +310,10 @@ $('#bIn').onclick = goInside;
   for (const b of panel.querySelectorAll('[data-w]')) b.onclick = () => SKY.setWeather(b.dataset.w);
   $('#skyClose').onclick = () => { panel.hidden = true; $('#bSky').classList.remove('on'); };
 }
-$('#bChar').onclick = changeCharacter; $('#bCrowd').onclick = toggleCrowd;
+$('#bChar').onclick = changeCharacter;
+$('#bRetro').onclick = () => { $('#bRetro').classList.toggle('on', POST.toggle()); };
+$('#bSound').onclick = () => { $('#bSound').classList.toggle('on', AUDIO.toggle()); };
+$('#bRetro').classList.toggle('on', POST.on); $('#bSound').classList.toggle('on', AUDIO.on); $('#bCrowd').onclick = toggleCrowd;
 $('#bAerial').onclick = toggleAerial; $('#bFirst').onclick = toggleFirst; $('#bHome').onclick = goHome;
 $('#bHelp').onclick = () => $('#help').classList.toggle('hide');
 
@@ -407,7 +434,7 @@ function step(dt) {
   if (C.mode === 'first') { camera.position.copy(camTarget).addScaledVector(dir, -0.15); camera.lookAt(camTarget.x - dir.x, camTarget.y - dir.y, camTarget.z - dir.z); }
   else camera.lookAt(camTarget);
 
-  SKY.update(dt, camera, P);
+  const sk = SKY.update(dt, camera, P); POST.grade(SKY.state.grade); AUDIO.update(dt, { day: SKY.state.day, rain: SKY.state.wet, hour: sk.h });
   { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
     const span = C.mode === 'aerial' ? 230 : SPAN;
     if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); sun.shadow.camera.updateProjectionMatrix(); }
@@ -426,15 +453,15 @@ function step(dt) {
 }
 function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
-  step(dt); renderer.render(scene, camera); drawMini();
+  step(dt); POST.render(); drawMini();
   requestAnimationFrame(frame);
 }
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); sizeMini(); });
+addEventListener('resize', () => { POST.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); sizeMini(); });
 function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidth * 0.22))) * (devicePixelRatio > 1 ? 2 : 1); mini.width = mini.height = s; }
 sizeMini();
 
 // hooks for testing and for loading your own models later
-window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, crowd, sun, render: () => renderer.render(scene, camera),
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, crowd, sun, render: () => POST.render(),
   place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
 
 $('#loading').remove();

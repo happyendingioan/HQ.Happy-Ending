@@ -56,8 +56,9 @@ function flat(pj, y, uvScale, color) {
 // quads from a flat list of [x,y,z,u,v] corner tuples (a,b,c,d anticlockwise seen from the front)
 class Quads {
   constructor(seed = 0) { this.p = []; this.u = []; this.c = []; this.s = []; this.seed = seed; }
-  quad(a, b, c, d, col = [1, 1, 1]) {
-    for (const v of [a, b, c, a, c, d]) { this.p.push(v[0], v[1], v[2]); this.u.push(v[3], v[4]); this.c.push(...col); this.s.push(this.seed); }
+  quad(a, b, c, d, col = [1, 1, 1]) { // col: one colour, or four (one per corner)
+    const cs = Array.isArray(col[0]) ? col : [col, col, col, col], k = [0, 1, 2, 0, 2, 3];
+    [a, b, c, a, c, d].forEach((v, i) => { this.p.push(v[0], v[1], v[2]); this.u.push(v[3], v[4]); this.c.push(...cs[k[i]]); this.s.push(this.seed); });
   }
   geo() {
     const g = new THREE.BufferGeometry();
@@ -198,9 +199,13 @@ export function buildWorld(S, { perObject = false } = {}) {
       if (pip(rings, mx + nx * 0.05, mz + nz * 0.05)) { [ax, az, bx, bz] = [bx, bz, ax, az]; } // keep the face pointing out
       const nb = glassy ? L / 3.2 : Math.max(1, Math.round(L / 3.2));
       const vOf = (y) => (b.s === 'tube' ? (y - base) / (top - base) : glassy ? y / FLOOR : (y - GROUND) / FLOOR);
-      if (shopTop > base) shop.quad([ax, base, az, 0, 0], [bx, base, bz, nb, 0], [bx, shopTop, bz, nb, 1], [ax, shopTop, az, 0, 1], col);
-      const y0 = Math.max(base, shopTop);
-      if (top > y0) up.quad([ax, y0, az, 0, vOf(y0)], [bx, y0, bz, nb, vOf(y0)], [bx, top, bz, nb, vOf(top)], [ax, top, az, 0, vOf(top)], col);
+      const dim = (k) => col.map((v) => v * k), foot = dim(base === 0 ? 0.62 : 1), soot = dim(b.s === 'glass' ? 1 : 0.84);
+      if (shopTop > base) shop.quad([ax, base, az, 0, 0], [bx, base, bz, nb, 0], [bx, shopTop, bz, nb, 1], [ax, shopTop, az, 0, 1], [dim(0.78), dim(0.78), col, col]);
+      let y0 = Math.max(base, shopTop);
+      if (y0 === 0 && top > 2.4) { // the grimy bottom couple of metres
+        up.quad([ax, 0, az, 0, vOf(0)], [bx, 0, bz, nb, vOf(0)], [bx, 2.2, bz, nb, vOf(2.2)], [ax, 2.2, az, 0, vOf(2.2)], [foot, foot, col, col]); y0 = 2.2;
+      }
+      if (top > y0) up.quad([ax, y0, az, 0, vOf(y0)], [bx, y0, bz, nb, vOf(y0)], [bx, top, bz, nb, vOf(top)], [ax, top, az, 0, vOf(top)], [col, col, soot, soot]);
     }
     const parts = [];
     if (!up.empty) parts.push({ key: 'wall_' + b.s, mat: mats['wall_' + b.s], geo: up.geo() });
@@ -371,6 +376,9 @@ export function buildWorld(S, { perObject = false } = {}) {
     else if (p.k === 'bikes') { prop('bikes', placed(P.bikes, p.x, PAVE, p.z, a), 'Bike_stands_' + pc++); addSolidCircle(p.x, p.z, 0.6, 0.9); }
     else if (p.k === 'postbox') { prop('postbox', placed(P.postbox, p.x, PAVE, p.z, a), 'Postbox_' + pc++); addSolidCircle(p.x, p.z, 0.3, 1.5); }
     else if (p.k === 'phonebox') { prop('phonebox', placed(P.phonebox, p.x, PAVE, p.z, a), 'Phonebox_' + pc++); addSolidCircle(p.x, p.z, 0.6, 2.6); }
+    else if (p.k === 'bin') { prop('bin', placed(P.bin, p.x, PAVE, p.z, a), 'Litter_bin_' + pc++); addSolidCircle(p.x, p.z, 0.32, 1.1); }
+    else if (p.k === 'bags') { prop('bags', placed(P.bags[p.v % P.bags.length], p.x, PAVE, p.z, a), 'Bin_bags_' + pc++); }
+    else if (p.k === 'wheelie') { prop('wheelie', placed(P.wheelie[p.v % P.wheelie.length], p.x, onRoad(p.x, p.z) ? 0 : PAVE, p.z, a), 'Wheelie_bin_' + pc++); addSolidCircle(p.x, p.z, 0.45, 1.15); }
     else if (p.k === 'signal') { prop('signal', placed(P.signal, p.x, PAVE, p.z, a), 'Traffic_light_' + pc++); addSolidCircle(p.x, p.z, 0.12, 3.3); }
   }
   for (const [x, z] of beacons) {
@@ -421,6 +429,63 @@ export function buildWorld(S, { perObject = false } = {}) {
   }
   solid.bake();
 
+  if (!perObject) livedIn();
+  function livedIn() {
+    // where a wall meets the ground: a soft dark strip
+    const ao = new Quads(), sh = 0.9;
+    for (const b of S.buildings) {
+      if (b.b > 0 || b.s === 'boxpark') continue;
+      const r = b.o;
+      for (let i = 0; i < r.length; i++) {
+        let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length]; const L = Math.hypot(bx - ax, bz - az); if (L < 0.3) continue;
+        let nx = -(bz - az) / L, nz = (bx - ax) / L;
+        if (pip([r], (ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05)) { nx = -nx; nz = -nz; }
+        const y = (onRoad((ax + bx) / 2 + nx * 0.4, (az + bz) / 2 + nz * 0.4) ? 0 : PAVE) + 0.008;
+        const p = [[ax, az, 0], [bx, bz, 0], [bx + nx * sh, bz + nz * sh, 1], [ax + nx * sh, az + nz * sh, 1]].map(([x, z, v]) => [x, y, z, 0.5, 1 - v]);
+        const n0 = new THREE.Vector3(bx - ax, 0, bz - az).cross(new THREE.Vector3(nx, 0, nz)).y; // keep it facing up
+        if (n0 < 0) ao.quad(p[0], p[1], p[2], p[3]); else ao.quad(p[0], p[3], p[2], p[1]);
+      }
+    }
+    const aoM = new THREE.Mesh(ao.geo(), new THREE.MeshBasicMaterial({ map: TX.gradientTexture(), color: 0x000000, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    aoM.material.map.colorSpace = THREE.NoColorSpace; aoM.material.alphaMap = aoM.material.map; aoM.material.map = null; aoM.renderOrder = 1; aoM.name = 'contact_shadows'; root.add(aoM);
+
+    // ground decals: manholes, drains, patches, stains, gum, leaves
+    const gd = new Quads();
+    for (const d of S.gdecals || []) {
+      const def = TX.GROUND_DECALS[d.k]; if (!def) continue;
+      const [cell, w0, h0] = def, w = w0 * d.s / 2, h = h0 * d.s / 2, ca = Math.cos(d.a), sa = Math.sin(d.a);
+      const y = (onRoad(d.x, d.z) ? 0 : PAVE) + 0.01, u0 = (cell % 4) / 4, v0 = 1 - (Math.floor(cell / 4) + 1) / 2;
+      const P = (lx, lz, u, v) => [d.x + lx * ca - lz * sa, y, d.z + lx * sa + lz * ca, u0 + u / 4, v0 + v / 2];
+      gd.quad(P(-w, h, 0, 0), P(w, h, 1, 0), P(w, -h, 1, 1), P(-w, -h, 0, 1));
+    }
+    const gdM = new THREE.Mesh(gd.geo(), new THREE.MeshStandardMaterial({ map: TX.groundDecalAtlas(), transparent: true, depthWrite: false, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    gdM.material.side = THREE.DoubleSide; gdM.renderOrder = 1; gdM.receiveShadow = true; gdM.name = 'ground_decals'; root.add(gdM); mats.gdecals = gdM.material;
+
+    // graffiti and fly-posters on the walls at street level (more on blank walls than shop fronts)
+    const wa = new Quads(); let k = 12345;
+    const rand = () => ((k = (k * 1103515245 + 12345) >>> 0) / 4294967296);
+    for (const b of S.buildings) {
+      if (b.b > 0 || ['boxpark', 'tube', 'glass', 'tiled70s'].includes(b.s)) continue;
+      const r = b.o;
+      for (let i = 0; i < r.length; i++) {
+        let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length]; const L = Math.hypot(bx - ax, bz - az); if (L < 3.2) continue;
+        let nx = -(bz - az) / L, nz = (bx - ax) / L;
+        if (pip([r], (ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05)) { nx = -nx; nz = -nz; [ax, az, bx, bz] = [bx, bz, ax, az]; }
+        const mx = (ax + bx) / 2, mz = (az + bz) / 2, front = onRoad(mx + nx * 5, mz + nz * 5);
+        const chance = b.shop ? (front ? 0.06 : 0.45) : 0.38;
+        if (rand() > chance) continue;
+        const sp = solid.at(mx + nx * 0.7, mz + nz * 0.7); if (sp && sp[3] > 100) continue; // another building right there
+        const w = Math.min(L - 0.6, 1.6 + rand() * 2.6), h = w * (0.7 + rand() * 0.25), t = 0.2 + rand() * 0.6;
+        const cx = ax + (bx - ax) * t, cz = az + (bz - az) * t, tx = (bx - ax) / L, tz = (bz - az) / L;
+        const cell = Math.floor(rand() * 32), u0 = (cell % 8) / 8, v0 = 1 - (Math.floor(cell / 8) + 1) / 4, y0 = PAVE + 0.25 + rand() * 0.4;
+        const P = (s, y, u, v) => [cx + tx * s + nx * 0.03, y, cz + tz * s + nz * 0.03, u0 + u / 8, v0 + v / 4];
+        wa.quad(P(-w / 2, y0, 0, 0), P(w / 2, y0, 1, 0), P(w / 2, y0 + h, 1, 1), P(-w / 2, y0 + h, 0, 1));
+      }
+    }
+    const waM = new THREE.Mesh(wa.geo(), new THREE.MeshStandardMaterial({ map: TX.wallArtAtlas(), alphaTest: 0.35, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    waM.receiveShadow = true; waM.name = 'wall_art'; root.add(waM);
+  }
+
   return { root, mats, ground, solid, onRoad, solids, lamps, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
 }
 
@@ -452,5 +517,13 @@ function protos() {
   const signal = merge(cyl(0.07, 3.2, 0x26282b), box(0.28, 0.9, 0.24, 0x151515, 0.06, 2.3), ball(0.08, 0xd22, 0.19, 3.0, 0, 1), ball(0.08, 0xe9a400, 0.19, 2.75, 0, 1), ball(0.08, 0x1c9e4b, 0.19, 2.5, 0, 1));
   const beacon = merge(...[0, 1, 2, 3, 4, 5].map((k) => { const g = cyl(0.06, 0.4, k % 2 ? 0x111111 : 0xf2f2f2); g.translate(0, k * 0.4, 0); return g; }), ball(0.17, 0xff9a1a, 0, 2.6, 0, 2));
   const signPost = cyl(0.04, 1.4, 0x2b2e31, 6);
-  return { tree, lamp, bench, bikes, postbox, phonebox, signal, beacon, signPost };
+  // a black London litter bin with a gold band
+  const bins2 = merge(cyl(0.3, 0.95, 0x17181a, 12, 0.32), (() => { const b = cyl(0.335, 0.07, 0xb08d3c, 12); b.translate(0, 0.76, 0); return b; })(), (() => { const b = cyl(0.34, 0.06, 0x101112, 12); b.translate(0, 0.95, 0); return b; })());
+  // black bin bags in a little heap, squashed and shiny
+  const bags = [0, 1, 2, 3].map((k) => merge(...Array.from({ length: 3 + k }, (_, i) => {
+    const g = C(new THREE.IcosahedronGeometry(0.32 + ((i * 7 + k) % 5) * 0.04, 1), i % 4 === 3 ? 0x2a3b2a : 0x141416);
+    g.scale(1, 0.72, 0.9); g.translate(((i * 37) % 7) * 0.12 - 0.36, 0.22 + (i > 2 ? 0.25 : 0), ((i * 53) % 5) * 0.11 - 0.2); return g; })));
+  // wheelie bins: green, black, grey, blue
+  const wheelie = [0x2f5d35, 0x1a1b1d, 0x6d7276, 0x2a4a7a].map((c) => merge(box(0.6, 0.95, 0.72, c, 0, 0.08), box(0.66, 0.07, 0.8, c, 0, 1.03), cyl(0.09, 0.06, 0x111111, 8), box(0.62, 0.04, 0.06, 0x111111, 0, 0.92, -0.38)));
+  return { tree, lamp, bench, bikes, postbox, phonebox, signal, beacon, signPost, bin: bins2, bags, wheelie };
 }

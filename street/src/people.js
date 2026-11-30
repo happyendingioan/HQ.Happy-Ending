@@ -11,6 +11,7 @@ export const SCALE = 1.75 / 4.62; // the models are modelled at about 4.6 units 
 // PlayStation textures weren't perspective-corrected, so they swim a little (boardroom.js)
 // every character material, so the street can dim them at night (they're unlit, with painted-on shading)
 export const PSX_MATS = new Set();
+let SNAP = (m) => m; export function setSnap(fn) { SNAP = fn; }
 export function psx(mat){
   PSX_MATS.add(mat);
   mat.onBeforeCompile = sh => {
@@ -21,7 +22,7 @@ export function psx(mat){
       .replace(/texture2D\( map, vMapUv \)/g, 'texture2D( map, vMapUv / vAffW )').replace(/texture\( map, vMapUv \)/g, 'texture( map, vMapUv / vAffW )');
   };
   mat.customProgramCacheKey = () => 'psx';
-  return mat;
+  return SNAP(mat);
 }
 
 const ORDER = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',

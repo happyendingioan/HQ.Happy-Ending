@@ -227,4 +227,12 @@ OUT ON THE STREET (street/)
   Victorian stock brick and cream stucco on Shoreditch High St, brick warehouses with stone bands on Great Eastern St,
   banded warehouses on Curtain Rd, the Boundary Estate's red brick with buff bands round Arnold Circus). The
   facade designs themselves are in street/src/textures.js.
+  The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
+  with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
+  grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and
+  a vignette (street/src/post.js). The lived-in layer: grime at the foot of walls and soot at the top, rain streaks
+  under the sills, dark contact shadows where walls meet the pavement, graffiti and fly-posters (all invented),
+  manholes, drains, road patches, stains and chewing gum, litter bins, bin bags and wheelie bins, drifting clouds.
+  City sound is made in code (street/src/audio.js): traffic, cars passing, a distant siren, birds by day, rain.
+  Retro pixels, City sound and Passers-by can be switched off in the Sky and settings panel.
 

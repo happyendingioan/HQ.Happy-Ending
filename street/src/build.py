@@ -378,6 +378,62 @@ for s in signals:
         x, y = s['x'] + nx * dist * side, s['z'] + ny * dist * side
         if free(x, y, 0.15): props.append({'k': 'signal', 'x': r1(x), 'z': r1(y), 'a': round(math.atan2(-ny * side, -nx * side), 3)})
 
+# ---------------------------------------------------------------- street clutter and grime (the lived-in layer)
+import random
+rnd = random.Random(7)
+MAIN = {'Shoreditch High Street', 'Great Eastern Street', 'Curtain Road', 'Redchurch Street', 'Bethnal Green Road', 'Old Street',
+        'Rivington Street', 'Commercial Street', 'New Inn Yard', 'Holywell Lane', 'Calvert Avenue', 'Boundary Street', 'Charlotte Road'}
+pts_used = [Point(p['x'], p['z']) for p in props]
+def roomy(x, y, r=0.45, gap=2.5):
+    p = Point(x, y)
+    return free(x, y, r) and all(p.distance(q) > gap for q in pts_used)
+def along(line, step, off0, fn):
+    L = line.length; t = off0
+    while t < L:
+        a = line.interpolate(t); b = line.interpolate(min(L, t + 0.5)); fn(a, b); t += step
+# litter bins on the main streets' pavements, bin bags and wheelie bins by buildings
+for ri in road_info:
+    nm = ri['k'].get('name'); hw = ri['k']['highway']
+    for sign, half in ((1, ri['L']), (-1, ri['R'])):
+        def place(a, b, sign=sign, half=half, nm=nm, hw=hw):
+            dx, dy = b.x - a.x, b.y - a.y; L = math.hypot(dx, dy) or 1; nx, ny = -dy / L * sign, dx / L * sign
+            if nm in MAIN and rnd.random() < 0.55:
+                x, y = a.x + nx * (half + 0.9), a.y + ny * (half + 0.9)
+                if roomy(x, y): props.append({'k': 'bin', 'x': r1(x), 'z': r1(y), 'a': round(math.atan2(-ny, -nx), 3)}); pts_used.append(Point(x, y))
+            elif hw == 'service' and rnd.random() < 0.5:
+                x, y = a.x + nx * (half + 0.7), a.y + ny * (half + 0.7)
+                if roomy(x, y, 0.5): props.append({'k': 'wheelie', 'x': r1(x), 'z': r1(y), 'a': round(math.atan2(-ny, -nx) + rnd.uniform(-0.4, 0.4), 3), 'v': rnd.randint(0, 3)}); pts_used.append(Point(x, y))
+        along(ri['line'], 38 if nm in MAIN else 26, rnd.uniform(4, 20), place)
+for b in buildings:
+    if b['b'] > 0 or b['s'] in ('boxpark', 'tube') or rnd.random() > 0.22: continue
+    pts = b['o']; i = rnd.randrange(len(pts)); a, c = pts[i], pts[(i + 1) % len(pts)]
+    L = math.dist(a, c)
+    if L < 3: continue
+    mx, my = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2; dx, dy = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+    for sgn in (1, -1):
+        nx, ny = dy * sgn, -dx * sgn; x, y = mx + nx * 0.55, my + ny * 0.55
+        if not foot.contains(Point(mx + nx * 0.3, my + ny * 0.3)) and roomy(x, y, 0.4, 1.5):
+            props.append({'k': 'bags', 'x': r1(x), 'z': r1(y), 'a': round(math.atan2(ny, nx), 3), 'v': rnd.randint(0, 9)}); pts_used.append(Point(x, y)); break
+
+# ground decals: manholes and patches on the roads, drains along the kerbs, stains on the pavements
+gdecals = []
+for ri in road_info:
+    def manhole(a, b):
+        if not roads.contains(Point(a.x, a.y)): return
+        gdecals.append({'k': rnd.choice(['manhole', 'manhole', 'cover', 'patch', 'patch', 'oil']), 'x': r1(a.x), 'z': r1(a.y), 'a': round(math.atan2(b.y - a.y, b.x - a.x), 3), 's': round(rnd.uniform(0.9, 1.4), 2)})
+    along(ri['line'], rnd.uniform(18, 34), rnd.uniform(3, 15), manhole)
+inner2 = roads.buffer(-0.35, join_style=2)
+for pg in polys(inner2):
+    for rg in [pg.exterior] + list(pg.interiors):
+        ln = LineString(rg.coords)
+        def drain(a, b):
+            if jzone.contains(Point(a.x, a.y)): return
+            gdecals.append({'k': 'drain', 'x': r1(a.x), 'z': r1(a.y), 'a': round(math.atan2(b.y - a.y, b.x - a.x), 3), 's': 1})
+        along(ln, 24, rnd.uniform(5, 20), drain)
+for _ in range(700):
+    x, y = rnd.uniform(-HALF + 5, HALF - 5), rnd.uniform(-HALF + 5, HALF - 5)
+    if free(x, y, 0.6): gdecals.append({'k': rnd.choice(['stain', 'stain', 'gum', 'oil', 'leaves']), 'x': r1(x), 'z': r1(y), 'a': round(rnd.uniform(0, 6.28), 2), 's': round(rnd.uniform(0.7, 1.6), 2)})
+
 # walls, fences, hoardings
 barriers = []
 for w in ways:
@@ -454,7 +510,7 @@ scene = {
     'buildings': buildings, 'viaducts': viaducts, 'rail': ground_rail,
     'centre': centre, 'yellow': edge_y, 'red': edge_r, 'crossings': crossings,
     'streets': [{'n': ri['k']['name'], 'l': ring(ri['line'].intersection(CLIP).coords) if ri['line'].intersection(CLIP).geom_type=='LineString' else []} for ri in road_info if ri['k'].get('name')],
-    'props': props, 'barriers': barriers, 'signs': signs, 'fascias': fascias,
+    'props': props, 'gdecals': gdecals, 'barriers': barriers, 'signs': signs, 'fascias': fascias,
 }
 json.dump(scene, open('data/scene.json', 'w'), separators=(',', ':'))
 print({k: len(v) for k, v in scene.items() if isinstance(v, list)})

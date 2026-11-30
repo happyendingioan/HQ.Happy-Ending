@@ -142,6 +142,11 @@ export function facadeTexture(style) {
   } else { // kiosk
     g.fillStyle = base; g.fillRect(0, 0, W, H); glassFill(g, 30, 40, W - 60, 120);
   }
+  if (!['glass', 'modern', 'tube'].includes(style)) { // rain streaks and soot running down from the sills
+    for (let k = 0; k < 7; k++) { const x = 40 + rnd() * 176, w = 3 + rnd() * 9, y0 = wy1 + 8, gr = g.createLinearGradient(0, y0, 0, y0 + 40 + rnd() * 60);
+      gr.addColorStop(0, 'rgba(20,18,16,.22)'); gr.addColorStop(1, 'rgba(20,18,16,0)'); g.fillStyle = gr; g.fillRect(x, y0, w, 120); }
+    for (let k = 0; k < 3; k++) { const gr = g.createLinearGradient(0, 0, 0, 80); gr.addColorStop(0, 'rgba(25,22,20,.14)'); gr.addColorStop(1, 'rgba(25,22,20,0)'); g.fillStyle = gr; g.fillRect(rnd() * W, 0, 10 + rnd() * 30, 80); }
+  }
   if (style === 'glass' || style === 'concrete' || style === 'modern') { MASK.fillStyle = '#000'; MASK.fillRect(0, H - 42, W, 42); for (let x = 0; x <= W; x += style === 'concrete' ? 64 : 128) MASK.fillRect(x - 4, 0, 8, H); }
   MASK = null; return { map: tex(c), mask: tex(mc) };
 }
@@ -282,4 +287,71 @@ export function textBillboard(text) {
   g.fillStyle = 'rgba(20,20,24,0.82)'; g.fillRect(8, 8, 496, 112);
   g.fillStyle = '#ffd34d'; g.font = '700 54px "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, 256, 66); return tex(c, false);
+}
+
+// ---- the lived-in layer -------------------------------------------------
+// ground decals, 8 cells of 128 in a 512x256 atlas: manhole, cover, patch, oil, drain, stain, gum, leaves
+export const GROUND_DECALS = { manhole: [0, 0.8, 0.8], cover: [1, 0.75, 0.75], patch: [2, 2.6, 1.7], oil: [3, 1.3, 1.1], drain: [4, 0.65, 0.4], stain: [5, 1.4, 1.2], gum: [6, 1.6, 1.6], leaves: [7, 1.7, 1.7] };
+export function groundDecalAtlas() {
+  const S = 128, c = canvas(S * 4, S * 2), g = c.getContext('2d');
+  const cell = (i, fn) => { g.save(); g.translate((i % 4) * S, Math.floor(i / 4) * S); fn(); g.restore(); };
+  cell(0, () => { g.fillStyle = '#2a2826'; g.beginPath(); g.arc(64, 64, 58, 0, 7); g.fill(); g.strokeStyle = '#4a4642'; g.lineWidth = 5; g.stroke();
+    g.strokeStyle = '#3a3734'; g.lineWidth = 3; for (let r = 14; r < 56; r += 12) { g.beginPath(); g.arc(64, 64, r, 0, 7); g.stroke(); } for (let a = 0; a < 6.28; a += 0.52) { g.beginPath(); g.moveTo(64, 64); g.lineTo(64 + Math.cos(a) * 54, 64 + Math.sin(a) * 54); g.stroke(); } });
+  cell(1, () => { g.fillStyle = '#4b4945'; g.fillRect(8, 8, 112, 112); g.strokeStyle = '#2e2c2a'; g.lineWidth = 4; g.strokeRect(10, 10, 108, 108);
+    g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; for (let x = 18; x < 112; x += 9) { g.beginPath(); g.moveTo(x, 16); g.lineTo(x, 112); g.stroke(); } });
+  cell(2, () => { g.fillStyle = 'rgba(28,28,30,.75)'; g.beginPath(); g.moveTo(6, 14); g.lineTo(118, 8); g.lineTo(122, 112); g.lineTo(12, 120); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(15,15,15,.6)'; g.lineWidth = 3; g.stroke(); for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(255,255,255,${rnd() * 0.06})`; g.fillRect(8 + rnd() * 112, 10 + rnd() * 108, 2, 2); } });
+  cell(3, () => { for (let k = 0; k < 6; k++) { const r = g.createRadialGradient(64 + (rnd() - 0.5) * 40, 64 + (rnd() - 0.5) * 30, 2, 64, 64, 30 + rnd() * 26); r.addColorStop(0, 'rgba(8,8,10,.55)'); r.addColorStop(1, 'rgba(8,8,10,0)'); g.fillStyle = r; g.fillRect(0, 0, S, S); } });
+  cell(4, () => { g.fillStyle = '#1d1c1b'; g.fillRect(10, 34, 108, 60); g.fillStyle = '#4a4744'; for (let x = 16; x < 114; x += 10) g.fillRect(x, 38, 5, 52); g.strokeStyle = '#555'; g.lineWidth = 3; g.strokeRect(10, 34, 108, 60); });
+  cell(5, () => { const r = g.createRadialGradient(64, 64, 4, 64, 64, 60); r.addColorStop(0, 'rgba(70,60,45,.32)'); r.addColorStop(1, 'rgba(70,60,45,0)'); g.fillStyle = r; g.beginPath(); g.ellipse(64, 64, 60, 44, 0.4, 0, 7); g.fill(); });
+  cell(6, () => { for (let i = 0; i < 70; i++) { g.fillStyle = `rgba(${40 + rnd() * 30},${40 + rnd() * 30},${40 + rnd() * 30},.55)`; g.beginPath(); g.arc(8 + rnd() * 112, 8 + rnd() * 112, 1.5 + rnd() * 2.5, 0, 7); g.fill(); } });
+  cell(7, () => { for (let i = 0; i < 26; i++) { g.fillStyle = `hsla(${22 + rnd() * 25},${45 + rnd() * 30}%,${22 + rnd() * 18}%,.9)`; g.save(); g.translate(10 + rnd() * 108, 10 + rnd() * 108); g.rotate(rnd() * 6); g.beginPath(); g.ellipse(0, 0, 7, 3.5, 0, 0, 7); g.fill(); g.restore(); } });
+  const t = tex(c, false); return t;
+}
+
+// wall art: graffiti pieces, tags, throw-ups and fly-posters, 8 x 4 cells of 256 (all invented, nothing copied)
+export function wallArtAtlas() {
+  const S = 256, c = canvas(S * 8, S * 4), g = c.getContext('2d');
+  const pal = [['#e8423f', '#f6c23e'], ['#3fa9f5', '#7ce0c3'], ['#b24bd6', '#f58ad0'], ['#5bd65b', '#e8f25c'], ['#ff8a2a', '#ffd23f'], ['#2fd1d6', '#ffffff'], ['#e04494', '#3d3dd6'], ['#f2f2f2', '#9aa0a6']];
+  function blobLetter(x, y, w, h, fill) {
+    g.beginPath(); const n = 7;
+    for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, rx = w / 2 * (0.75 + rnd() * 0.35), ry = h / 2 * (0.75 + rnd() * 0.35); const px = x + Math.cos(a) * rx, py = y + Math.sin(a) * ry; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.closePath(); g.fillStyle = fill; g.fill(); g.lineWidth = 7; g.strokeStyle = '#141414'; g.stroke();
+  }
+  for (let i = 0; i < 32; i++) {
+    g.save(); g.translate((i % 8) * S, Math.floor(i / 8) * S);
+    const kind = i % 4, [a, b] = pal[i % pal.length];
+    if (kind === 0 || kind === 2) { // a piece / throw-up: chunky blob letters with a gradient, outline, highlights and drips
+      const n = kind === 0 ? 4 + Math.floor(rnd() * 2) : 3, w = 200 / n;
+      const gr = g.createLinearGradient(0, 70, 0, 190); gr.addColorStop(0, kind === 2 ? '#e8e8e8' : a); gr.addColorStop(1, kind === 2 ? '#a9adb2' : b);
+      if (kind === 0) { g.fillStyle = 'rgba(20,20,20,.9)'; g.beginPath(); g.ellipse(128, 130, 118, 62, 0, 0, 7); g.fill(); }
+      for (let k = 0; k < n; k++) blobLetter(36 + k * w + (rnd() - 0.5) * 8, 128 + (rnd() - 0.5) * 22, w * 1.15, 84 + rnd() * 30, gr);
+      g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 4; for (let k = 0; k < n; k++) { g.beginPath(); g.arc(30 + k * w, 108, 8, 3.6, 5.2); g.stroke(); }
+      g.fillStyle = kind === 2 ? '#a9adb2' : b; for (let k = 0; k < 4; k++) { const x = 40 + rnd() * 170; g.fillRect(x, 170, 4, 20 + rnd() * 50); }
+    } else if (kind === 1) { // tags: fast scribbled signatures
+      for (let t = 0; t < 2 + Math.floor(rnd() * 2); t++) {
+        g.strokeStyle = ['#111', '#f2f2f2', a, '#c0c4c8'][Math.floor(rnd() * 4)]; g.lineWidth = 4 + rnd() * 4; g.lineCap = 'round';
+        g.beginPath(); let x = 20 + rnd() * 30, y = 60 + t * 60 + rnd() * 20; g.moveTo(x, y);
+        for (let k = 0; k < 9; k++) { const nx = x + 18 + rnd() * 10; g.bezierCurveTo(x + rnd() * 30, y - 40 - rnd() * 20, nx - rnd() * 30, y + 30, nx, y + (rnd() - 0.5) * 16); x = nx; }
+        g.stroke();
+      }
+    } else { // fly-posters: overlapping sheets with blocks of colour and lines of 'type', a bit torn
+      for (let k = 0; k < 6; k++) {
+        const x = 12 + (k % 3) * 78 + (rnd() - 0.5) * 10, y = 30 + Math.floor(k / 3) * 100 + (rnd() - 0.5) * 10, w = 74, h = 96;
+        g.fillStyle = ['#f3efe6', '#ffd23f', '#1d1d1f', '#e8423f', '#f3efe6', '#3fa9f5'][(k + i) % 6]; g.fillRect(x, y, w, h);
+        g.fillStyle = ['#1d1d1f', '#e8423f', '#f3efe6', '#ffffff', '#3d3dd6', '#1d1d1f'][(k + i) % 6];
+        g.fillRect(x + 8, y + 10, w - 16, 26 + rnd() * 10); for (let l = 0; l < 4; l++) g.fillRect(x + 8, y + 50 + l * 10, (w - 16) * (0.5 + rnd() * 0.5), 5);
+        g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(x + w - 14 - rnd() * 8, y + h - 18, 18, 18);
+      }
+    }
+    // weathering
+    for (let k = 0; k < 120; k++) { g.fillStyle = `rgba(0,0,0,${rnd() * 0.18})`; g.fillRect(rnd() * S, rnd() * S, 2 + rnd() * 4, 2 + rnd() * 4); }
+    g.restore();
+  }
+  return tex(c, false);
+}
+export function gradientTexture() { // black, fading out: for the shadow where a wall meets the pavement
+  const c = canvas(4, 64), g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.35, 'rgba(0,0,0,.45)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
+  const t = tex(c, false); return t;
 }
