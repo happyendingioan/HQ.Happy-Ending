@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
+import { makeDetail, DETAIL } from './detail.js';
 
 export const GROUND = 4.2, FLOOR = 3.3, PAVE = 0.12;
 // shared by every lit window: uLit = how dark it is (0 day .. 1 night), uFrac = the share of windows with a light on
@@ -106,6 +107,7 @@ export class Grid {
 // ------------------------------------------------------------------ the world
 export function buildWorld(S, { perObject = false } = {}) {
   const root = new THREE.Group(); root.name = 'Shoreditch_EC2A';
+  for (const b of S.buildings) { const d = DETAIL[b.id]; if (!d) continue; if (d.t) b.t = d.t; if (d.s) b.s = d.s; b.shop = false; } // laid out from photos (detail.js)
   const mats = {}, buckets = new Map();
   const std = (key, o) => (mats[key] ||= Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: true, ...o }), { name: key }));
 
@@ -156,6 +158,10 @@ export function buildWorld(S, { perObject = false } = {}) {
   std('hoarding', { map: TX.hoardingTexture(), side: THREE.DoubleSide });
   std('props', { roughness: 0.6 });
   for (let k = 0; k < 6; k++) std('container' + k, { map: TX.containerTexture(k), roughness: 0.55, metalness: 0.2, vertexColors: false });
+  let PR = null; const extraLamps = [];
+  const DET = makeDetail({ S, add, std, mats, Quads, finish, litWindows, pip, flat, PAVE, lamps: extraLamps, onRoad: (x, z) => onRoad(x, z),
+    addSolidPoly, addSolidCircle, addSolidLine, merge: (gs) => mergeGeometries(gs, false), bikes: () => (PR ||= protos()).bikes.clone(),
+    solid0: (x, z) => S.buildings.some((b) => b.b < 2 && pip([b.o, ...b.h], x, z)) });
 
   // ---------------- ground layers
   const kerbMat = mats.kerb, paveMat = mats.pave;
@@ -181,6 +187,7 @@ export function buildWorld(S, { perObject = false } = {}) {
   S.grass.forEach((pj, i) => add('grass', mats.grass, flat(pj, PAVE + 0.02, 4), 'Grass_' + i));
   S.pitch.forEach((pj, i) => add('turf', mats.turf, flat(pj, PAVE + 0.02, 6), 'Pitch_' + i));
   S.site.forEach((pj, i) => add('dirt', mats.dirt, flat(pj, PAVE + 0.01, 6), 'Site_' + i));
+  DET.ground();
 
   // ---------------- buildings
   for (const b of S.buildings) {
@@ -191,7 +198,9 @@ export function buildWorld(S, { perObject = false } = {}) {
     const f = 0.84 + b.tint * 0.3, col = tinted(0xffffff, f, (b.tint - 0.5) * 0.02).toArray();
     const up = new Quads(0.05 + b.tint * 0.9), shop = new Quads(0.05 + b.tint * 0.9);
     const shopTop = b.shop && base === 0 ? Math.min(GROUND, top) : base;
+    const det = DETAIL[b.id];
     for (const r of rings) for (let i = 0; i < r.length; i++) {
+      if (det && r === b.o && det.faces[i]) continue; // laid out bay by bay below
       let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length];
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
       const nx = -(bz - az) / L, nz = (bx - ax) / L;
@@ -223,6 +232,7 @@ export function buildWorld(S, { perObject = false } = {}) {
       }
     }
     addMulti(b.n ? `Building_${b.n.replace(/[^\w]+/g, '_')}_${b.id}` : `Building_${b.id}`, parts);
+    if (det) for (const [i, spec] of Object.entries(det.faces)) DET.face(b, +i, spec, Math.round(b.tint * 50));
     if (base < 2) addSolidPoly(rings, top);
   }
 
@@ -288,6 +298,8 @@ export function buildWorld(S, { perObject = false } = {}) {
 
   // ---------------- railway viaduct
   for (const [vi, v] of S.viaducts.entries()) {
+    if (v.skip) continue; // (drawn as part of the next one)
+    if (v.conc) { DET.viaduct(v); continue; } // the Overground's concrete curve over the yard (detail.js)
     const W = v.ab ? 7.5 : 9.6, yb = 5.6, yt = 7.3, yp = 8.3;
     const pts = v.l; const q = { brick: new Quads(), steel: new Quads(), top: new Quads() };
     let run = 0, nextPier = 4;
@@ -386,6 +398,8 @@ export function buildWorld(S, { perObject = false } = {}) {
     prop('beacon', placed(P.beacon, x, PAVE, z), 'Belisha_beacon_' + pc++); addSolidCircle(x, z, 0.12, 2.7);
   }
 
+  DET.props(); lamps.push(...extraLamps);
+
   // ---------------- signs: street names and shop fascias, sharing one text atlas
   const entries = [
     ...S.signs.map((s) => ({ kind: 'street', text: s.t, aspect: 1.5 / 0.36, s })),
@@ -415,10 +429,11 @@ export function buildWorld(S, { perObject = false } = {}) {
     }
   });
 
+  DET.flush();
   // ---------------- flush buckets
   for (const [key, b] of buckets) {
     const m = new THREE.Mesh(mergeGeometries(b.geos, false), b.mat);
-    m.name = key; m.castShadow = !['road', 'pave', 'setts', 'grass', 'turf', 'dirt', 'paint', 'kerb'].includes(key); m.receiveShadow = true;
+    m.name = key; m.castShadow = !['road', 'pave', 'setts', 'grass', 'turf', 'dirt', 'paint', 'kerb', 'd_brickpave', 'd_plazastone', 'd_channel'].includes(key); m.receiveShadow = true;
     root.add(m);
   }
 
@@ -468,6 +483,7 @@ export function buildWorld(S, { perObject = false } = {}) {
       if (b.b > 0 || ['boxpark', 'tube', 'glass', 'tiled70s'].includes(b.s)) continue;
       const r = b.o;
       for (let i = 0; i < r.length; i++) {
+        if (DETAIL[b.id]?.faces[i]) continue;
         let [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length]; const L = Math.hypot(bx - ax, bz - az); if (L < 3.2) continue;
         let nx = -(bz - az) / L, nz = (bx - ax) / L;
         if (pip([r], (ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05)) { nx = -nx; nz = -nz; [ax, az, bx, bz] = [bx, bz, ax, az]; }

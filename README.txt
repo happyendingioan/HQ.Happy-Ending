@@ -227,6 +227,14 @@ OUT ON THE STREET (street/)
   Victorian stock brick and cream stucco on Shoreditch High St, brick warehouses with stone bands on Great Eastern St,
   banded warehouses on Curtain Rd, the Boundary Estate's red brick with buff bands round Arnold Circus). The
   facade designs themselves are in street/src/textures.js.
+  New Inn Yard (Dec 2026) is built from street photos instead: street/src/detail.js lays out each building face
+  bay by bay (real window openings with steel glazing bars, doors, canopies, roller shutters, louvres, arches, sills,
+  hanging signs, air-con, roof rails) for the studios, the black corner building, 36-42 and the narrow brick one, the
+  yellow stock-brick warehouse, the grocer's corner, the slip-brick block opposite and the hotel over the yard; plus
+  weeping trees in cage guards, bollards, flat-head lamps, the yard gate, roll cages, planters, A-boards and festoon
+  lights, and the Overground's curve as a concrete deck on columns that you can walk under. All its signs, boards and
+  graphics are made up. street/src/detail_build.py then adds the ground changes to scene.json (a real south pavement,
+  brick pavers, granite kerb channels, the yard's stone paving, no yellow lines): run it after build.py.
   The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
   with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
   grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and

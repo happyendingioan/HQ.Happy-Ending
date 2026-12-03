@@ -190,7 +190,7 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
     for (const pl of near) pl.intensity = lampsOn * 90;
 
     // wet streets in the rain
-    for (const key of ['road', 'pave', 'setts', 'kerb']) { const m = W.mats[key]; if (!m) continue; m.roughness = THREE.MathUtils.lerp(0.95, 0.42, wet); m.color.setScalar(THREE.MathUtils.lerp(1, 0.62, wet)); }
+    for (const key of ['road', 'pave', 'setts', 'kerb', 'd_brickpave', 'd_plazastone', 'd_channel']) { const m = W.mats[key]; if (!m) continue; m.roughness = THREE.MathUtils.lerp(0.95, 0.42, wet); m.color.setScalar(THREE.MathUtils.lerp(1, 0.62, wet)); }
 
     // rain and snow
     rain.visible = wet > 0.05; snow.visible = snw > 0.05;
