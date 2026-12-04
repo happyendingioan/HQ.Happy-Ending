@@ -193,6 +193,7 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
 
   // ---------------- buildings
   for (const b of S.buildings) {
+    if (b.stn) { DET.station(b); continue; } // Shoreditch High Street station, up on its columns (detail.js)
     if (b.s === 'boxpark' && b.obb) { boxpark(b); continue; }
     const rings = [b.o, ...b.h];
     const top = b.t + (b.t < 60 && b.s !== 'tube' ? 0.9 : 0), base = b.b;
@@ -400,7 +401,7 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
     prop('beacon', placed(P.beacon, x, PAVE, z), 'Belisha_beacon_' + pc++); addSolidCircle(x, z, 0.12, 2.7);
   }
 
-  DET.props(); lamps.push(...extraLamps);
+  DET.props(); DET.arches(); lamps.push(...extraLamps);
 
   // ---------------- signs: street names and shop fascias, sharing one text atlas
   const entries = [

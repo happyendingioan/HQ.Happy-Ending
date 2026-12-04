@@ -253,6 +253,12 @@ OUT ON THE STREET (street/)
   Hit a car in traffic and it comes loose: its driver brakes, honks, waits, steers back to its lane and carries on,
   or if it's wrecked or stuck it's towed away once you're out of sight. Skid marks, tyre smoke, sparks, a smoking
   engine when it's badly hurt (it dies at zero). Engine pitch follows the revs through the gears (carsound.js).
+  Shoreditch High Street station: OSM has it as a 14 m block on the ground; detail_build.py lifts it (and the curve of
+  the box into it) to stand on columns from 7 m, and reconnects Braithwaite Street under it, through the goods yard
+  hoardings and under the old brick viaduct's arch to the south (road, pavements, double yellows, a traffic route).
+  detail.js draws the box in its slotted precast panels with strip lights under the soffit, round columns clear of
+  the road, the steel-clad ticket hall with its orange lettering and glass stair box (station(), ticketHall()), and
+  the brick viaduct with its arch, blind arches and tags (arches()).
   Animation: Quaternius's Universal Animation Library 1 and 2 (CC0). The clips used (idle, walk, formal walk, jog,
   sprint, jump, landing, dive-roll, on the phone, arms folded, chatting, no, yes, dancing) are baked into
   models/people/anims_ual.json as each bone's world turn from the T-pose plus the hips' height, and retargeted onto

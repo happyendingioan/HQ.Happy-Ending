@@ -42,6 +42,30 @@ function concreteTex() {
   for (let i = 0; i < 26; i++) { const x = rnd() * N, w = 2 + rnd() * 10, h = 40 + rnd() * 200; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(30,28,25,0.22)'); gr.addColorStop(1, 'rgba(30,28,25,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, h); }
   return tex(c);
 }
+// the station box's precast panels: one tile = 6 m x 3 m, two panels across, each with a few staggered horizontal slots
+function panelTex() {
+  const W = 256, H = 128, c = canvas(W, H), g = c.getContext('2d'), px = W / 6;
+  g.fillStyle = '#b9b7b1'; g.fillRect(0, 0, W, H); noise(g, W, H, 3000, 0.06);
+  for (let k = 0; k < 2; k++) {
+    const x0 = k * W / 2;
+    g.fillStyle = `rgba(${rnd() < 0.5 ? '255,255,255' : '0,0,0'},${0.03 + rnd() * 0.05})`; g.fillRect(x0, 0, W / 2, H);
+    for (let i = 0; i < 6; i++) { // slots, each with a lit lower lip
+      const y = 10 + rnd() * (H - 22), x = x0 + 6 + rnd() * (W / 2 - 60), w = (0.5 + rnd() * 1.4) * px;
+      g.fillStyle = 'rgba(40,40,40,0.75)'; g.fillRect(x, y, Math.min(w, x0 + W / 2 - 6 - x), 2);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x, y + 2, Math.min(w, x0 + W / 2 - 6 - x), 1);
+    }
+    g.fillStyle = 'rgba(30,30,30,0.6)'; g.fillRect(x0, 0, 2, H);                       // joints
+  }
+  g.fillStyle = 'rgba(30,30,30,0.55)'; g.fillRect(0, H - 2, W, 2);
+  for (let i = 0; i < 14; i++) { const x = rnd() * W, w = 2 + rnd() * 8, h = 20 + rnd() * 90; const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(40,36,30,0.2)'); gr.addColorStop(1, 'rgba(40,36,30,0)'); g.fillStyle = gr; g.fillRect(x, 0, w, h); }
+  return tex(c);
+}
+function stationSignTex() { // orange letters on brushed steel
+  const c = canvas(1024, 96), g = c.getContext('2d'); g.fillStyle = '#8d9194'; g.fillRect(0, 0, 1024, 96);
+  for (let y = 0; y < 96; y += 3) { g.fillStyle = `rgba(255,255,255,${rnd() * 0.06})`; g.fillRect(0, y, 1024, 1); }
+  g.fillStyle = '#e46a2a'; g.font = '700 70px "Arial Narrow", "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('SHOREDITCH HIGH STREET', 512, 52, 990); return tex(c, false);
+}
 function slatTex(bg, slat, gap, n = 16, vertical = false) {
   const N = 128, c = canvas(N, N), g = c.getContext('2d'); g.fillStyle = gap; g.fillRect(0, 0, N, N);
   const s = N / n;
@@ -336,6 +360,8 @@ export function makeDetail(ctx) {
   std('d_shutter', { map: slatTex(null, '#3a3c3f', '#202224', 24), roughness: 0.5, metalness: 0.3 });
   std('d_louvre', { map: slatTex(null, '#5a5d60', '#16171a', 14), roughness: 0.6, metalness: 0.2 });
   std('d_concrete', { map: concreteTex(), roughness: 0.95 });
+  std('d_panel', { map: panelTex(), roughness: 0.9 });
+  std('d_stnsign', { map: stationSignTex(), roughness: 0.45, metalness: 0.3 });
   const atlas = atlasTex();
   std('d_ads', { map: adsTex(), roughness: 0.5 });
   std('d_atlas', { map: atlas, roughness: 0.6 });
@@ -650,6 +676,110 @@ export function makeDetail(ctx) {
 
   // (the festoons light the yard after dark)
   lamps.push([-29.5, 5.0, 4.5], [-28.0, 5.0, 12.5], [-26.5, 5.0, 19.5]);
+  // ---------------------------------------------------------------- Shoreditch High Street station
+  // The Overground's box: precast panels from just under its soffit to its roof, standing on round columns, with
+  // strip lights underneath and the street running on below. The steel-clad ticket hall sits under it by
+  // Braithwaite Street, its glass stair box rising into the deck.
+  const flipDown = (g) => { const P = g.attributes; for (let i = 0; i < P.position.count; i += 3) for (const k of Object.keys(P)) { const a = P[k], n = a.itemSize; for (let j = 0; j < n; j++) { const t = a.array[(i + 1) * n + j]; a.array[(i + 1) * n + j] = a.array[(i + 2) * n + j]; a.array[(i + 2) * n + j] = t; } } for (let i = 0; i < P.normal.count; i++) P.normal.setXYZ(i, -P.normal.getX(i), -P.normal.getY(i), -P.normal.getZ(i)); return g; };
+  const zRange = (ring, x) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length]; if ((ax - x) * (bx - x) > 0 || ax === bx) continue; const z = az + (bz - az) * (x - ax) / (bx - ax); lo = Math.min(lo, z); hi = Math.max(hi, z); } return hi > lo ? [lo, hi] : null; };
+  const HALL = { x0: 183, x1: 196.8, z0: 126, z1: 138, h: 4.4, e0: 129.2, e1: 134.8 };
+  const inHall = (x, z, m = 1) => x > HALL.x0 - m && x < HALL.x1 + m && z > HALL.z0 - m && z < HALL.z1 + m;
+  function station(b) {
+    const yb = b.b, top = b.t + 0.9, ring = b.o, y0 = yb - 0.8, pq = q('d_panel'), cq = q('d_concrete');
+    let run = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      let nx = -(bz - az) / L, nz = (bx - ax) / L; if (ctx.pip([ring], (ax + bx) / 2 + nx * 0.05, (az + bz) / 2 + nz * 0.05)) { nx = -nx; nz = -nz; }
+      const u0 = run / 6, u1 = (run + L) / 6, ix = -nx * 0.45, iz = -nz * 0.45;
+      quadN(pq, [[ax, y0, az, u0, 0], [bx, y0, bz, u1, 0], [bx, top, bz, u1, (top - y0) / 3], [ax, top, az, u0, (top - y0) / 3]], [nx, 0, nz]);
+      quadN(cq, [[ax, y0, az, u0, 0], [bx, y0, bz, u1, 0], [bx + ix, y0, bz + iz, u1, 0.12], [ax + ix, y0, az + iz, u0, 0.12]], [0, -1, 0], [0.62, 0.62, 0.62]); // the edge beam's underside
+      quadN(cq, [[ax + ix, y0, az + iz, u0, 0], [bx + ix, y0, bz + iz, u1, 0], [bx + ix, yb, bz + iz, u1, 0.2], [ax + ix, yb, az + iz, u0, 0.2]], [-nx, 0, -nz], [0.55, 0.55, 0.55]);
+      run += L;
+    }
+    add('d_concrete', mats.d_concrete, flipDown(ctx.flat({ o: ring, h: [] }, yb, 4, 0xdedede)));
+    add('d_concrete', mats.d_concrete, ctx.flat({ o: ring, h: [] }, top, 4, 0xc4c4c4));
+    const xs = ring.map((p) => p[0]), xmin = Math.min(...xs), xmax = Math.max(...xs), lq = q('d_bulb');
+    for (let x = xmin + 4; x < xmax - 2; x += 6.5) { // strip lights along the soffit
+      const zr = zRange(ring, x); if (!zr) continue;
+      for (let z = zr[0] + 2.2; z < zr[1] - 1.8; z += 3.4) quadN(lq, [[x - 1.3, yb - 0.04, z, 0, 0], [x + 1.3, yb - 0.04, z, 1, 0], [x + 1.3, yb - 0.04, z + 0.14, 1, 1], [x - 1.3, yb - 0.04, z + 0.14, 0, 1]], [0, -1, 0]);
+    }
+    for (let x = xmin + 6; x < xmax - 3; x += 13) { // round columns, clear of the street and the ticket hall
+      const zr = zRange(ring, x); if (!zr) continue;
+      const w = zr[1] - zr[0], m = (zr[0] + zr[1]) / 2, rows = w > 12 ? [zr[0] + 3, zr[1] - 3] : [m];
+      for (const z of rows) {
+        if (onRoad(x, z) || onRoad(x + 2.2, z) || onRoad(x - 2.2, z) || inHall(x, z) || ctx.solid0(x, z)) continue;
+        const g = new THREE.CylinderGeometry(0.55, 0.62, yb, 12); const uv = g.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setXY(j, uv.getX(j) * 0.9, uv.getY(j) * yb / 4);
+        g.translate(x, yb / 2, z); add('d_concrete', mats.d_concrete, finish(g, 0xd0d0d0)); addSolidCircle(x, z, 0.7, yb);
+      }
+    }
+    if (b.id === 170081284) ticketHall(yb);
+  }
+  function ticketHall(yb) {
+    const { x0, x1, z0, z1, h, e0, e1 } = HALL, mq = q('b_metal'), d = 2.6;
+    const wall = (pts, n, c = [1, 1, 1]) => quadN(mq, pts.map(([x, y, z]) => [x, y, z, (Math.abs(n[0]) > 0.5 ? z : x) / 2.4, y / 2.4]), n, c);
+    wall([[x0, 0, z0], [x1, 0, z0], [x1, h, z0], [x0, h, z0]], [0, 0, -1]);
+    wall([[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], [0, 0, 1]);
+    wall([[x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0]], [-1, 0, 0]);
+    wall([[x1, 0, z0], [x1, 0, e0], [x1, h, e0], [x1, h, z0]], [1, 0, 0]);
+    wall([[x1, 0, e1], [x1, 0, z1], [x1, h, z1], [x1, h, e1]], [1, 0, 0]);
+    wall([[x1, 3.0, e0], [x1, 3.0, e1], [x1, h, e1], [x1, h, e0]], [1, 0, 0]);
+    // the way in: a lit hall behind glass, ticket machines in the dark
+    const gq = q('d_shopglass');
+    quadN(gq, [[x1 - d, 0, e0, 0, 0], [x1 - d, 0, e1, 1, 0], [x1 - d, 3.0, e1, 1, 1], [x1 - d, 3.0, e0, 0, 1]], [1, 0, 0]);
+    wall([[x1 - d, 0, e0], [x1, 0, e0], [x1, 3.0, e0], [x1 - d, 3.0, e0]], [0, 0, 1], [0.6, 0.6, 0.62]);
+    wall([[x1 - d, 0, e1], [x1, 0, e1], [x1, 3.0, e1], [x1 - d, 3.0, e1]], [0, 0, -1], [0.6, 0.6, 0.62]);
+    wall([[x1 - d, 3.0, e0], [x1, 3.0, e0], [x1, 3.0, e1], [x1 - d, 3.0, e1]], [0, -1, 0], [0.5, 0.5, 0.52]);
+    const lq = q('d_bulb'); for (const z of [e0 + 1.4, e1 - 1.4]) quadN(lq, [[x1 - d + 0.3, 2.97, z - 0.07, 0, 0], [x1 - 0.3, 2.97, z - 0.07, 1, 0], [x1 - 0.3, 2.97, z + 0.07, 1, 1], [x1 - d + 0.3, 2.97, z + 0.07, 0, 1]], [0, -1, 0]);
+    // the name, over the door and along the front
+    const sq = q('d_stnsign');
+    quadN(sq, [[x1 + 0.04, 3.15, e0 - 1.0, 1, 0], [x1 + 0.04, 3.15, e1 + 1.0, 0, 0], [x1 + 0.04, 3.95, e1 + 1.0, 0, 1], [x1 + 0.04, 3.95, e0 - 1.0, 1, 1]], [1, 0, 0]);
+    quadN(sq, [[x0 + 1.5, 3.15, z0 - 0.04, 1, 0], [x1 - 0.8, 3.15, z0 - 0.04, 0, 0], [x1 - 0.8, 3.95, z0 - 0.04, 0, 1], [x0 + 1.5, 3.95, z0 - 0.04, 1, 1]], [0, 0, -1]);
+    add('b_metal', mats.b_metal, ctx.flat({ o: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], h: [] }, h, 2.4, 0x777777));
+    // the glass stair box from its roof up into the deck
+    const sx0 = x0 + 2, sx1 = x0 + 10, sz0 = z0 + 0.4, sz1 = z0 + 5.2, gl = q('d_glass'), fr = q('d_frame');
+    for (const [p, n] of [[[[sx0, sz0], [sx1, sz0]], [0, 0, -1]], [[[sx1, sz0], [sx1, sz1]], [1, 0, 0]], [[[sx0, sz1], [sx1, sz1]], [0, 0, 1]], [[[sx0, sz0], [sx0, sz1]], [-1, 0, 0]]]) {
+      const [[ax, az], [bx, bz]] = p, L = Math.hypot(bx - ax, bz - az);
+      quadN(gl, [[ax, h, az, 0, 0], [bx, h, bz, L / 1.5, 0], [bx, yb, bz, L / 1.5, 1], [ax, yb, az, 0, 1]], n);
+      for (let t = 0; t <= L + 0.01; t += 1.6) { const fx = ax + (bx - ax) * t / L + n[0] * 0.03, fz = az + (bz - az) * t / L + n[2] * 0.03, ox = n[2] * 0.05, oz = -n[0] * 0.05;
+        quadN(fr, [[fx - ox, h, fz - oz, 0, 0], [fx + ox, h, fz + oz, 1, 0], [fx + ox, yb, fz + oz, 1, 1], [fx - ox, yb, fz - oz, 0, 1]], n, [0.35, 0.37, 0.4]); }
+    }
+    addSolidPoly([[[x0, z0], [x1, z0], [x1, e0], [x1 - d, e0], [x1 - d, e1], [x1, e1], [x1, z1], [x0, z1]]], h);
+  }
+
+  // ---------------------------------------------------------------- the old goods yard's brick viaduct, Braithwaite Street through its arch
+  function arches() {
+    const z0 = 194, z1 = 206, H = 7.2, xA = 122, xB = 251, cx = 194.9;
+    const ops = [[cx, 12.2, 4.4, 2.3]]; // [centre, width, spring, rise]: one wide arch over the road and both pavements
+    const prof = (o, n = 7) => { const [c, w, sp, ri] = o, pts = [[c - w / 2, 0], [c - w / 2, sp]]; for (let k = 1; k < n; k++) { const t = k / n; pts.push([c - w / 2 + w * t, sp + ri * Math.sin(Math.PI * t)]); } pts.push([c + w / 2, sp], [c + w / 2, 0]); return pts; };
+    const outline = [[xA, 0]]; for (const o of ops) outline.push(...prof(o)); outline.push([xB, 0], [xB, H], [xA, H]);
+    for (const side of [-1, 1]) {
+      const sh = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(side > 0 ? x : -x, y)));
+      const g = new THREE.ShapeGeometry(sh, 1); if (side < 0) g.rotateY(Math.PI); g.translate(0, 0, side > 0 ? z1 : z0);
+      const P = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < P.count; i++) uv.setXY(i, P.getX(i) / 1.8, P.getY(i) / 1.8);
+      add('b_stock', mats.b_stock, finish(g, 0xc8beb0));
+      // blind arches along the rest, bricked up and tagged
+      const bq = q('b_brown'), tq = q('d_tags');
+      for (let x = xA + 6; x < xB - 6; x += 9.5) {
+        if (ops.some(([c, w]) => Math.abs(x - c) < w / 2 + 5)) continue;
+        const zf = (side > 0 ? z1 : z0) + side * 0.03, prf = prof([x, 6.4, 3.4, 1.6], 5);
+        for (let k = 1; k < prf.length - 2; k++) { const [ax, ay] = prf[k], [bx, by] = prf[k + 1]; quadN(bq, [[ax, ay, zf, ax / 1.8, ay / 1.8], [bx, by, zf, bx / 1.8, by / 1.8], [bx, 0.01, zf, bx / 1.8, 0], [ax, 0.01, zf, ax / 1.8, 0]], [0, 0, side], [0.78, 0.74, 0.7]); }
+        if (rnd() < 0.55) { const [a, b2, c2, d2] = CELL[rnd() < 0.5 ? 'tag1' : 'tag2'], w = 2.2 + rnd() * 1.4, y = 0.5 + rnd() * 1.2, zz = zf + side * 0.02, L = side > 0 ? a : c2, R = side > 0 ? c2 : a;
+          quadN(tq, [[x - w / 2, y, zz, L, b2], [x + w / 2, y, zz, R, b2], [x + w / 2, y + w * 0.8, zz, R, d2], [x - w / 2, y + w * 0.8, zz, L, d2]], [0, 0, side]); }
+      }
+    }
+    // inside the arches
+    const iq = q('b_stock');
+    for (const o of ops) { const p = prof(o); for (let k = 0; k < p.length - 1; k++) { const [ax, ay] = p[k], [bx, by] = p[k + 1], mx = (ax + bx) / 2, my = (ay + by) / 2;
+      const n = [o[0] - mx, Math.max(0, o[2] - my) - (my > o[2] ? 1 : 0), 0]; quadN(iq, [[ax, ay, z0, z0 / 1.8, ay / 1.8], [bx, by, z0, z0 / 1.8, by / 1.8], [bx, by, z1, z1 / 1.8, by / 1.8], [ax, ay, z1, z1 / 1.8, ay / 1.8]], n, [0.5, 0.47, 0.44]); } }
+    const eq = q('b_stock'); quadN(eq, [[xA, 0, z0, z0 / 1.8, 0], [xA, 0, z1, z1 / 1.8, 0], [xA, H, z1, z1 / 1.8, H / 1.8], [xA, H, z0, z0 / 1.8, H / 1.8]], [-1, 0, 0], [0.85, 0.8, 0.75]);
+    add('grass', mats.grass, ctx.flat({ o: [[xA, z0], [xB, z0], [xB, z1], [xA, z1]], h: [] }, H, 4, 0xbbbbbb)); // (overgrown on top)
+    // solid, except the arches
+    let from = xA; for (const [c, w] of ops) { addSolidPoly([[[from, z0], [c - w / 2, z0], [c - w / 2, z1], [from, z1]]], H); from = c + w / 2; }
+    addSolidPoly([[[from, z0], [xB, z0], [xB, z1], [from, z1]]], H);
+    // a lamp in the big arch
+    lamps.push([cx, 5.6, (z0 + z1) / 2]);
+  }
+
   function flush() { for (const { k, q: qq } of Q.values()) if (!qq.empty) add(k, mats[k], qq.geo()); }
-  return { face, viaduct, ground, props, flush, DETAIL };
+  return { face, viaduct, ground, props, flush, station, arches, DETAIL };
 }

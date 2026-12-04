@@ -83,6 +83,45 @@ def gone(p):
     return p['k'] in ('lamp', 'bin') and -28 < p['x'] < 22 and -20 < p['z'] < -3
 S['props'] = [p for p in S['props'] if not gone(p)]
 
+# ---- Shoreditch High Street station: the Overground's concrete box stands on columns over Braithwaite Street
+# (OSM has it as a 14 m block sitting on the ground). The street runs on under it, through the hoardings round the
+# old goods yard and under the old brick viaduct's arches to Quaker Street. detail.js draws the box, the ticket hall
+# and the arches (station(), arches()).
+for b in S['buildings']:
+    if b['id'] == 170081284: b.update(b=7.0, t=14.1, stn=1)
+    if b['id'] == 170081289: b.update(b=7.0, t=12.6, stn=1)      # (the curve of the box, from the bridge into the station)
+BRAITH = [[[204.0, 124.9], [201.3, 138.9]], [[197.2, 157.2], [194.6, 206.0]]]
+whole = LineString([[205.4, 118.0], [204.0, 124.9], [201.3, 138.9], [197.2, 157.2], [194.6, 206.0], [194.3, 210.0]])
+rd = whole.buffer(3.4, cap_style=2)
+corr = whole.buffer(6.2, cap_style=2)
+keep = lambda r, p: {**{k: v for k, v in r.items() if k not in ('o', 'h')}, **pj(p)}   # (keep each piece's flags)
+def cut(lst, g):  # pieces that touch g lose that part; the rest are left exactly as they were
+    return [x for r in lst for x in ([r] if not P_(r).intersects(g) else [keep(r, p) for p in polys(P_(r).difference(g))])]
+S['roads'] = cut(S['roads'], rd) + [pj(p) for p in polys(rd)]
+S['pave'] = cut(S['pave'], rd)
+S['pave'] += [pj(p) for p in polys(corr.difference(rd).difference(unary_union([P_(r) for r in S['pave']])))]
+S['site'] = cut(S['site'], corr)
+bars = []
+for bb in S['barriers']:
+    g = LineString(bb['l']).difference(corr) if bb['k'] == 'hoarding' else LineString(bb['l'])
+    for part in ([g] if isinstance(g, LineString) else list(getattr(g, 'geoms', []))):
+        if isinstance(part, LineString) and part.length > 0.5: bars.append({**bb, 'l': [[r2(x), r2(y)] for x, y in part.coords]})
+S['barriers'] = bars
+for seg in BRAITH:
+    if not any(st['n'] == 'Braithwaite Street' and st['l'][0] == seg[0] for st in S['streets']): S['streets'].append({'n': 'Braithwaite Street', 'l': seg})
+# double yellow lines along both kerbs of the new stretch
+ys = []
+for y in S['yellow']:  # (the old dead end's lines no longer run across the road)
+    g = LineString(y).difference(rd.buffer(-0.6))
+    for part in ([g] if isinstance(g, LineString) else list(getattr(g, 'geoms', []))):
+        if isinstance(part, LineString) and part.length > 0.5 and not part.within(corr.buffer(0.5)): ys.append([[r2(x), r2(y_)] for x, y_ in part.coords])
+for side in (1, -1):
+    for off in (0.0, 0.18):
+        g = LineString(whole.coords[1:-1]).parallel_offset(3.15 - off, 'left' if side > 0 else 'right')
+        for part in ([g] if isinstance(g, LineString) else list(getattr(g, 'geoms', []))):
+            if part.length > 1: ys.append([[r2(x), r2(y)] for x, y in part.coords])
+S['yellow'] = ys
+
 # ---- street-facing faces of every building (detail.js gives these real openings; the backs stay plain)
 import math
 from shapely.strtree import STRtree
