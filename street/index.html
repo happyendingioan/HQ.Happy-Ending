@@ -5,7 +5,7 @@
 <base href="../"><!-- paths resolve from the site root, like the office pages (characters.js loads models/people/...) -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Out on the street · The Happy Rooms</title>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.8.3/build/index.module.js"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -61,6 +61,20 @@ canvas{display:block}
 #skyPanel .wx + #skyClose{margin-top:12px}
 #skyClose{width:100%}
 #bJump{display:none;right:18px;bottom:96px;width:72px;height:72px;border-radius:50%;padding:0}
+#bCans{left:50%;bottom:calc(clamp(130px,22vw,210px) + 34px);transform:translateX(-50%);font:700 18px Oswald,sans-serif;color:#16181a;background:var(--accent);border:0;border-radius:12px;min-height:48px;padding:0 22px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.35)}#bCans[hidden]{display:none}
+#sprayHud{left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:14px;padding:8px 10px;backdrop-filter:blur(6px);max-width:calc(100vw - 28px);flex-wrap:wrap;justify-content:center}
+#sprayHud[hidden]{display:none}
+#sprayHud .sw{width:30px;height:30px;border-radius:50%;border:2px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
+#sprayHud .sw.on{border-color:#fff;box-shadow:0 0 0 3px var(--accent)}
+#sprayHud .nz{font:700 15px Oswald,sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:9px;min-width:38px;min-height:36px;cursor:pointer}
+#sprayHud output{font:500 14px Oswald,sans-serif;min-width:3.6em;text-align:center}
+#sprayHud .away{font:500 14px Oswald,sans-serif;color:var(--ink);background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.16);border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
+#cross{left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
+#cross[hidden]{display:none}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+#cross:before{left:10px;top:0;width:2px;height:22px}#cross:after{top:10px;left:0;height:2px;width:22px}
+#bPaint{display:none;right:18px;bottom:184px;width:72px;height:72px;border-radius:50%;padding:0;font:700 15px Oswald,sans-serif;color:#16181a;background:var(--accent);border:0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.touch.cans #bPaint{display:block}
 .touch #bJump{display:block}
 .touch #help dl .k{display:none}
 @media (max-width:600px){#skyPanel{top:auto;bottom:14px;left:14px;right:14px;width:auto}#help{display:none}#btns{top:10px;left:10px;right:10px;gap:6px;justify-content:center}#btns button{min-height:40px;padding:0 11px;font-size:14px}#bHelp{display:none}#street{bottom:auto;top:64px;right:0;left:0;text-align:center;font-size:26px}#bIn{bottom:calc(clamp(130px,22vw,210px) + 30px)}#bCar{bottom:calc(clamp(130px,22vw,210px) + 30px)}#bCar.drv{bottom:16px}}
@@ -80,6 +94,7 @@ canvas{display:block}
     <dt class="k">C</dt><dd class="k">Change character</dd>
     <dt class="k">E</dt><dd class="k">Get in or out of a car · go back inside (at the office door)</dd>
     <dt class="k">Driving</dt><dd class="k">W S go and brake or reverse · A D steer · Space handbrake · Q horn</dd>
+    <dt class="k">Spray cans</dt><dd class="k">On Ebor Street: E to pick them up, hold the mouse button to spray where you aim, 1–0 colours, [ ] nozzle, G to put them away</dd>
     <dt>Phone</dt><dd>Left thumb walks (push far, or tap Run, to run), right thumb looks</dd>
   </dl>
   <p class="src">The streets round the office, rebuilt from OpenStreetMap: real outlines, floor counts and kerb lines. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</p>
@@ -110,6 +125,10 @@ canvas{display:block}
 <button id="bJump" class="hud" type="button">Jump</button>
 <button id="bIn" class="hud" type="button" hidden>Go back inside</button>
 <button id="bCar" class="hud" type="button" hidden>Get in</button>
+<button id="bCans" class="hud" type="button" hidden>Pick up the spray cans</button>
+<button id="bPaint" class="hud" type="button">Spray</button>
+<div id="cross" class="hud" hidden></div>
+<div id="sprayHud" class="hud" hidden></div>
 <script>
 // if anything goes wrong, say so on screen instead of hanging on the loading card
 (function(){

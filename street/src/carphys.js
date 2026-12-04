@@ -100,6 +100,10 @@ export function worldContacts(c, env) {
   for (const [fa, fb] of PTS) {
     const px = c.x + sh * fa * 2 * hl + ch * fb * 2 * hw, pz = c.z + ch * fa * 2 * hl - sh * fb * 2 * hw;
     if (!env.solid(px, pz, c.y)) continue;
+    if (env.hit) { // street furniture: hit hard enough and it goes over instead of stopping you
+      const rx = px - c.x, rz = pz - c.z, r = env.hit(px, pz, c, Math.hypot(c.vx + c.w * rz, c.vz - c.w * rx));
+      if (r === 'broke') { c.knocked = (c.knocked || 0) + 1; continue; }
+    }
     // which way is out: away from the solid around the point
     let nx = 0, nz = 0;
     for (const [dx, dz] of RING) if (env.solid(px + dx * 0.7, pz + dz * 0.7, c.y)) { nx -= dx; nz -= dz; }
@@ -119,6 +123,13 @@ export function worldContacts(c, env) {
     if (r && (!best || r.dv > best.dv)) best = { ...r, px: H.px, pz: H.pz, nx: H.nx, nz: H.nz };
   }
   return best;
+}
+
+// a contact found elsewhere (a post against the car's box): push out along n, then bounce
+export function contactAt(c, px, pz, nx, nz, d) {
+  c.x += nx * d; c.z += nz * d;
+  const r = impulse(c, null, px, pz, nx, nz, 0.18, 0.3);
+  return r ? { ...r, px, pz, nx, nz } : null;
 }
 
 // an impulse at a contact point between car A and car B (or the street, when B is null). n points towards A.
@@ -271,5 +282,7 @@ export function makeFX(scene, ground) {
     }
     for (const k of ['position', 'aSize', 'aAlpha', 'aCol']) geo.attributes[k].needsUpdate = true;
   }
-  return { smoke, sparks, mark, update };
+  const mist = new THREE.Color();
+  const paint = (x, y, z, hex, vx = 0, vy = 0, vz = 0) => { mist.set(hex); emit(x + (Math.random() - 0.5) * 0.15, y + (Math.random() - 0.5) * 0.15, z + (Math.random() - 0.5) * 0.15, vx + (Math.random() - 0.5) * 0.6, vy + 0.1 + Math.random() * 0.3, vz + (Math.random() - 0.5) * 0.6, 0.5 + Math.random() * 0.4, 0.08, 0.45, 0.35, mist.r, mist.g, mist.b); }; // spray-paint mist
+  return { smoke, sparks, mark, update, paint };
 }

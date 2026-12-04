@@ -6,7 +6,7 @@
 // or stuck, in which case it's quietly towed away once you're out of sight.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { SPEC, initBody, stepCar, worldContacts, carContact, dent, undent, poseCar, makeFX } from './carphys.js';
+import { SPEC, initBody, stepCar, worldContacts, carContact, contactAt, dent, undent, poseCar, makeFX } from './carphys.js';
 
 // [model, type, how common]. The colours in the reference picture are the common ones
 const VEHICLES = [
@@ -341,7 +341,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     const note = (c, hit) => { if (hit && (!best.has(c) || hit.dv > best.get(c).dv)) best.set(c, hit); };
     const n = Math.min(6, Math.ceil(dt / 0.0085)), h = dt / n;
     for (let k = 0; k < n; k++) {
-      for (const c of phys) { if (c.mode === 'lane') continue; stepCar(c, ctlOf.get(c) || { thr: 0, steer: 0 }, h, env); note(c, worldContacts(c, env)); }
+      for (const c of phys) { if (c.mode === 'lane') continue; stepCar(c, ctlOf.get(c) || { thr: 0, steer: 0 }, h, env); note(c, worldContacts(c, env)); if (env.posts) note(c, env.posts.bodyHits(c, contactAt)); }
       for (const a of phys) {
         if (a.mode === 'lane') continue;
         for (const b of cars) {
@@ -406,5 +406,5 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     }
     return false;
   }
-  return { cars, update, hits, loosen, stats, get shake() { return shake; } };
+  return { cars, update, hits, loosen, stats, fx, get shake() { return shake; } };
 }

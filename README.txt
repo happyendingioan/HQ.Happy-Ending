@@ -219,7 +219,7 @@ OUT ON THE STREET (street/)
   in the address does the same (weather: clear, partly, cloudy, rain, fog, snow).
   street/app.js is built from street/src (esbuild, three.js left to the page's import map, same 0.170 as the office):
     npx esbuild street/src/game.js --bundle --format=esm --minify --target=es2020 \
-      --supported:top-level-await=true --external:three --external:'three/addons/*' --outfile=street/app.js
+      --supported:top-level-await=true --external:three --external:'three/addons/*' --external:three-mesh-bvh --outfile=street/app.js
   street/src/build.py turns an OpenStreetMap extract into street/scene.json.
   Building looks come from a street survey (Nov 2026): specific buildings are set by OpenStreetMap id in OVERRIDE in
   build.py (the office, the Tea Building, 168 Shoreditch High St, Colt House, Boxpark's containers, Village
@@ -259,6 +259,17 @@ OUT ON THE STREET (street/)
   detail.js draws the box in its slotted precast panels with strip lights under the soffit, round columns clear of
   the road, the steel-clad ticket hall with its orange lettering and glass stair box (station(), ticketHall()), and
   the brick viaduct with its arch, blind arches and tags (arches()).
+  Knocking things over (street/src/breakables.js): lamp posts, traffic light and Belisha beacon posts, street-name
+  signs and bins aren't in the solid map; each has its own circle, tested against cars' whole boxes. Hit one fast
+  enough (lamps 4.5 m/s, bins 1.8) and its triangles are folded away in the merged mesh and a copy topples (posts,
+  about their base, the way you hit them) or is flung (bins); a knocked lamp goes dark. They're put back once you're
+  70 m away and it's been 40 seconds.
+  Spray cans (street/src/spray.js, functions/api/spray.js): a cluster on Ebor Street's east pavement (pink dot on the
+  map). E picks them up; hold the mouse (or Spray on a phone) to paint where the cross is, 1-0 colours, [ ] nozzle,
+  G puts them away. Rays go through three-mesh-bvh (from the import map, built the first time you pick up the cans).
+  Paint lands on see-through 2 m canvas patches laid 12 mm off each flat surface; strokes are kept per office in
+  api/spray (KV SCENES, newest 1500) like the toilets' api/wall, or in this browser if that isn't set up. Paint on
+  cars is just for now.
   Animation: Quaternius's Universal Animation Library 1 and 2 (CC0). The clips used (idle, walk, formal walk, jog,
   sprint, jump, landing, dive-roll, on the phone, arms folded, chatting, no, yes, dancing) are baked into
   models/people/anims_ual.json as each bone's world turn from the T-pose plus the hips' height, and retargeted onto

@@ -100,6 +100,14 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
   })();
   const near = Array.from({ length: touch ? 4 : 8 }, () => { const l = new THREE.PointLight(0xffc48a, 0, 18, 1.3); scene.add(l); return l; });
   let nearT = 0;
+  // a lamp knocked over goes out (its glow and its pool), and comes back on when it's put back
+  const lampOff = new Set();
+  function lamp(i, on) {
+    if (!L[i]) return; if (on) lampOff.delete(i); else lampOff.add(i);
+    const hp = halos.geometry.attributes.position; hp.setY(i, on ? L[i][1] : -999); hp.needsUpdate = true;
+    const pp = pools.geometry.attributes.position; for (let k = 0; k < 6; k++) pp.setY(i * 6 + k, on ? PAVE + 0.035 : -999); pp.needsUpdate = true;
+    nearT = 0;
+  }
 
   // ---- reflections and soft light come from the current sky (redone every couple of seconds)
   const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
@@ -184,7 +192,7 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
     nearT -= dt;
     if (nearT <= 0) {
       nearT = 0.5;
-      const byDist = L.map((l) => [l, (l[0] - P.x) ** 2 + (l[2] - P.z) ** 2]).sort((a, b) => a[1] - b[1]);
+      const byDist = L.filter((l, i) => !lampOff.has(i)).map((l) => [l, (l[0] - P.x) ** 2 + (l[2] - P.z) ** 2]).sort((a, b) => a[1] - b[1]);
       near.forEach((pl, i) => { const l = byDist[i]; if (l) pl.position.set(l[0][0], l[0][1] - 0.3, l[0][2]); });
     }
     for (const pl of near) pl.intensity = lampsOn * 90;
@@ -225,5 +233,5 @@ export function makeSky({ scene, renderer, sun, hemi, skyMat, W, touch }) {
     const w = state.weatherKey === 'live' ? (state.desc || WEATHER[weatherNow()].label) + (state.temp !== null ? ` ${state.temp}°` : '') : WEATHER[state.weatherKey].label;
     return `${t} · ${w}`;
   }
-  return { state, update, setTime, setWeather, label, weatherNow };
+  return { state, update, setTime, setWeather, label, weatherNow, lamp };
 }

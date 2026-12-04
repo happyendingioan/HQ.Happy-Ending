@@ -381,24 +381,32 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
   const P = protos();
   const prop = (kind, geo, name) => add('props', mats.props, geo, name);
   let pc = 0; const lamps = [];
+  // things you can knock over in a car (breakables.js): they go in the buckets like everything else, but their
+  // collision is a circle of their own rather than part of the solid map, and we remember where their triangles end up
+  const breakables = [];
+  function brk(kind, x, z, r, top, base, parts, name, lamp = -1) {
+    if (perObject) { addMulti(name, parts); addSolidCircle(x, z, r, top); return; }
+    for (const p of parts) add(p.key, p.mat, p.geo);
+    breakables.push({ kind, x, z, r, top, base, lamp, parts });
+  }
   for (const p of S.props) {
     const a = -(p.a || 0);
     if (p.k === 'tree') {
       const s = 0.8 + (p.v / 100) * 0.55;
       if (!treeModels) prop('tree', placed(P.tree[p.v % P.tree.length], p.x, PAVE, p.z, p.v, s), 'Tree_' + pc++); addSolidCircle(p.x, p.z, 0.3, 3); // (the tree pack's trees go on top, traffic.js)
-    } else if (p.k === 'lamp') { prop('lamp', placed(P.lamp, p.x, PAVE, p.z, a), 'Lamp_' + pc++); addSolidCircle(p.x, p.z, 0.15, 6); const pa = p.a || 0; lamps.push([p.x + Math.cos(pa) * 1.15, PAVE + 5.9, p.z + Math.sin(pa) * 1.15]); }
+    } else if (p.k === 'lamp') { const pa = p.a || 0; brk('lamp', p.x, p.z, 0.15, 6, PAVE, [{ key: 'props', mat: mats.props, geo: placed(P.lamp, p.x, PAVE, p.z, a) }], 'Lamp_' + pc++, lamps.length); lamps.push([p.x + Math.cos(pa) * 1.15, PAVE + 5.9, p.z + Math.sin(pa) * 1.15]); }
     else if (p.k === 'bench') { prop('bench', placed(P.bench, p.x, PAVE, p.z, a), 'Bench_' + pc++); addSolidCircle(p.x, p.z, 0.5, 0.9); }
     else if (p.k === 'bikes') { prop('bikes', placed(P.bikes, p.x, PAVE, p.z, a), 'Bike_stands_' + pc++); addSolidCircle(p.x, p.z, 0.6, 0.9); }
     else if (p.k === 'postbox') { prop('postbox', placed(P.postbox, p.x, PAVE, p.z, a), 'Postbox_' + pc++); addSolidCircle(p.x, p.z, 0.3, 1.5); }
     else if (p.k === 'phonebox') { prop('phonebox', placed(P.phonebox, p.x, PAVE, p.z, a), 'Phonebox_' + pc++); addSolidCircle(p.x, p.z, 0.6, 2.6); }
-    else if (p.k === 'bin') { prop('bin', placed(P.bin, p.x, PAVE, p.z, a), 'Litter_bin_' + pc++); addSolidCircle(p.x, p.z, 0.32, 1.1); }
+    else if (p.k === 'bin') brk('bin', p.x, p.z, 0.32, 1.1, PAVE, [{ key: 'props', mat: mats.props, geo: placed(P.bin, p.x, PAVE, p.z, a) }], 'Litter_bin_' + pc++);
     else if (p.k === 'bags') { prop('bags', placed(P.bags[p.v % P.bags.length], p.x, PAVE, p.z, a), 'Bin_bags_' + pc++); }
-    else if (p.k === 'wheelie') { prop('wheelie', placed(P.wheelie[p.v % P.wheelie.length], p.x, onRoad(p.x, p.z) ? 0 : PAVE, p.z, a), 'Wheelie_bin_' + pc++); addSolidCircle(p.x, p.z, 0.45, 1.15); }
-    else if (p.k === 'signal') { prop('signal', placed(P.signal, p.x, PAVE, p.z, a), 'Traffic_light_' + pc++); addSolidCircle(p.x, p.z, 0.12, 3.3); }
+    else if (p.k === 'wheelie') { const y = onRoad(p.x, p.z) ? 0 : PAVE; brk('wheelie', p.x, p.z, 0.45, 1.15, y, [{ key: 'props', mat: mats.props, geo: placed(P.wheelie[p.v % P.wheelie.length], p.x, y, p.z, a) }], 'Wheelie_bin_' + pc++); }
+    else if (p.k === 'signal') brk('signal', p.x, p.z, 0.12, 3.3, PAVE, [{ key: 'props', mat: mats.props, geo: placed(P.signal, p.x, PAVE, p.z, a) }], 'Traffic_light_' + pc++);
   }
   for (const [x, z] of beacons) {
     if (onRoad(x, z)) continue;
-    prop('beacon', placed(P.beacon, x, PAVE, z), 'Belisha_beacon_' + pc++); addSolidCircle(x, z, 0.12, 2.7);
+    brk('beacon', x, z, 0.12, 2.7, PAVE, [{ key: 'props', mat: mats.props, geo: placed(P.beacon, x, PAVE, z) }], 'Belisha_beacon_' + pc++);
   }
 
   DET.props(); DET.arches(); lamps.push(...extraLamps);
@@ -423,8 +431,7 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
       panel(q, s.x - nx * 0.03, y, s.z - nz * 0.03, -nx, -nz, 1.5, 0.36, e.uv);
       const tx = Math.cos(s.a), tz = Math.sin(s.a);
       const posts = [-0.68, 0.68].map((o) => placed(P.signPost, s.x + tx * o, PAVE, s.z + tz * o));
-      addMulti('Street_sign_' + s.t.replace(/\W+/g, '_') + '_' + i, [{ key: 'text', mat: mats.text, geo: finish(q.geo()) }, ...posts.map((g) => ({ key: 'props', mat: mats.props, geo: g }))]);
-      addSolidCircle(s.x, s.z, 0.5, 1.6);
+      brk('sign', s.x, s.z, 0.5, 1.6, PAVE, [{ key: 'text', mat: mats.text, geo: finish(q.geo()) }, ...posts.map((g) => ({ key: 'props', mat: mats.props, geo: g }))], 'Street_sign_' + s.t.replace(/\W+/g, '_') + '_' + i);
     } else {
       const nx = Math.cos(s.a), nz = Math.sin(s.a);
       panel(q, s.x + nx * 0.1, GROUND - 0.42, s.z + nz * 0.1, nx, nz, s.w, 0.62, e.uv);
@@ -434,11 +441,14 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
 
   DET.flush();
   // ---------------- flush buckets
+  const where = new Map(); // geometry -> its place in the merged mesh, for the breakables
   for (const [key, b] of buckets) {
     const m = new THREE.Mesh(mergeGeometries(b.geos, false), b.mat);
     m.name = key; m.castShadow = !['road', 'pave', 'setts', 'grass', 'turf', 'dirt', 'paint', 'kerb', 'd_brickpave', 'd_plazastone', 'd_channel'].includes(key); m.receiveShadow = true;
     root.add(m);
+    let at = 0; for (const g of b.geos) { const n = g.attributes.position.count; where.set(g, { mesh: m, start: at, count: n }); at += n; }
   }
+  for (const k of breakables) for (const p of k.parts) Object.assign(p, where.get(p.geo));
 
   // rasterise everything solid: red = top height (m), alpha = blocked
   for (const o of solids) {
@@ -505,7 +515,7 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
     waM.receiveShadow = true; waM.name = 'wall_art'; root.add(waM);
   }
 
-  return { root, mats, ground, solid, onRoad, solids, lamps, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
+  return { root, mats, ground, solid, onRoad, solids, lamps, breakables, groundHeight: (x, z) => { const p = ground.at(x, z); if (!p) return 0; return p[0] < 128 && p[1] < 128 ? 0 : p[1] > 200 && p[0] < 128 ? PAVE + 0.02 : PAVE; } };
 }
 
 // ------------------------------------------------------------------ prop prototypes (vertex coloured)

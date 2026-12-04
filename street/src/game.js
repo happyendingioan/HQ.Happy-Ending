@@ -10,6 +10,8 @@ import { psxSnap, makePost, snapMaterial } from './post.js';
 import { makeAudio } from './audio.js';
 import { makeTraffic, loadTrees, placeTrees } from './traffic.js';
 import { makeCarSound } from './carsound.js';
+import { makeBreakables } from './breakables.js';
+import { makeSpray, COLOURS, NOZZLES } from './spray.js';
 psxSnap(matchMedia('(pointer: coarse)').matches ? 230 : 270); setSnap(snapMaterial);
 
 const $ = (s) => document.querySelector(s);
@@ -94,9 +96,17 @@ const SKY = makeSky({ scene, renderer, sun, hemi, skyMat: sky.material, W, touch
 const POST = makePost(renderer, scene, camera, { touch });
 const AUDIO = makeAudio();
 const CARSND = makeCarSound(AUDIO, BASE);
+// lamp posts, bins, signs and beacons you can knock over (breakables.js)
+const BRK = makeBreakables({ scene, W, ground: (x, z) => W.groundHeight(x, z), onKnock: (b, dv, back) => {
+  if (b.lamp >= 0) SKY.lamp?.(b.lamp, !!back); // (a knocked-down lamp goes out)
+  if (back) return;
+  const far = Math.hypot(b.x - P.x, b.z - P.z);
+  CARSND.crash(Math.min(9, 2 + dv * 0.5), far); if (b.kind !== 'bin' && b.kind !== 'wheelie') traffic?.fx?.sparks(b.x, b.base + 0.4, b.z, 10);
+} });
 // what the cars need to know about the street: walls (anything solid higher than a kerb), the ground, how wet it is
 const carEnv = {
-  solid: (x, z, floor) => Math.abs(x) > S.half - 1 || Math.abs(z) > S.half - 1 || cell(x, z) > floor + 0.45,
+  solid: (x, z, floor) => Math.abs(x) > S.half - 1 || Math.abs(z) > S.half - 1 || cell(x, z) > floor + 0.45 || BRK.solidAt(x, z, floor),
+  hit: (x, z, car, v) => BRK.hit(x, z, car, v), posts: BRK,
   ground: (x, z) => W.groundHeight(x, z), get grip() { return 1 - (SKY.state.wet || 0) * 0.25; }, sound: CARSND, camera, renderer,
 };
 let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGHT, env: carEnv }).then((t) => { traffic = t; }).catch((e) => console.warn('Traffic unavailable', e));
@@ -205,7 +215,8 @@ function blocked(x, z, feet, r = 0.28) {
     const t = cell(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r);
     if (t && t > feet + 0.4) return true;
   }
-  return !!(cell(x, z) > feet + 0.4);
+  if (cell(x, z) > feet + 0.4) return true;
+  return typeof BRK !== 'undefined' && !!BRK.at(x, z, r * 0.6);
 }
 function floorAt(x, z, feet) {
   let g = W.groundHeight(x, z); const t = cell(x, z);
@@ -272,7 +283,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV') toggleFirst();
   if (e.code === 'KeyH') { if (driving) getOut(); goHome(); }
   if (e.code === 'KeyQ' && driving) CARSND.horn(0.6, driving.type === 'van' ? 0.85 : 1);
-  if (e.code === 'KeyE') { if (driving) getOut(); else if (carNear) getIn(carNear); else if (nearDoor) goInside(); }
+  if (e.code === 'KeyE') { if (driving) getOut(); else if (carNear) { if (cans) putAway(); getIn(carNear); } else if (nearCans) { if (cans) putAway(); else pickUp(); } else if (nearDoor) goInside(); }
+  if (cans && !driving) {
+    if (/^Digit\d$/.test(e.code)) setColour((+e.code.slice(5) + 9) % 10);
+    if (e.code === 'BracketLeft') setNozzle(SPRAY.nozzle - 1);
+    if (e.code === 'BracketRight') setNozzle(SPRAY.nozzle + 1);
+    if (e.code === 'KeyG') putAway();
+  }
   if (e.code === 'KeyC') changeCharacter();
   if (e.code === 'KeyR') toggleRun();
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
@@ -285,8 +302,10 @@ cv.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') return;
   dragging = true; lx = e.clientX; ly = e.clientY;
   if (!document.pointerLockElement && C.mode !== 'aerial') { try { const r = cv.requestPointerLock?.(); r?.catch?.(() => {}); } catch {} }
+  if (cans && !driving && e.button === 0) spraying = true;
 });
-addEventListener('pointerup', () => (dragging = false));
+addEventListener('pointerup', () => { dragging = false; if (spraying) { spraying = false; SPRAY.end(); } });
+cv.addEventListener('pointermove', (e) => { mouseNDC.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
 addEventListener('pointermove', (e) => {
   if (e.pointerType === 'touch') return;
   if (document.pointerLockElement === cv) look(e.movementX, e.movementY);
@@ -364,6 +383,87 @@ function followCar(dt) { // after the physics: you're where the car is, the came
   }
   const fov = 62 + Math.min(12, sp * 0.35); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
 }
+// ------------------------------------------------------------------ spray cans, on Ebor Street (spray.js)
+// Pick them up (E or the button), then hold the mouse button (on a phone, the Spray button) to paint wherever the
+// cross is: walls, pavement, the station, cars. 1-0 or the swatches for colours, [ ] for the nozzle, G to put them away.
+const CANS = { x: 166.0, z: 39.0 };
+let cans = false, nearCans = false, spraying = false, canInHand = null, hiss = null;
+const mouseNDC = new THREE.Vector2(), centre = new THREE.Vector2();
+const SPRAY = makeSpray({ scene, camera, W, getCars: () => (traffic ? traffic.cars : []), base: '' });
+{ // the cans themselves, left on the pavement against the graffiti wall
+  const g = new THREE.Group(), cap = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 });
+  const spots = [[0, 0], [0.16, 0.05], [0.31, -0.04], [-0.12, 0.17], [0.08, 0.24], [0.27, 0.2], [-0.2, -0.1], [0.45, 0.12]];
+  spots.forEach(([dx, dz], i) => {
+    const can = new THREE.Group(), body = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.17, 10), new THREE.MeshStandardMaterial({ color: COLOURS[(i + 2) % COLOURS.length], roughness: 0.35, metalness: 0.4 }));
+    body.position.y = 0.085; can.add(body);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.033, 0.04, 10), cap); top.position.y = 0.19; can.add(top);
+    if (i === 7) { can.rotation.z = Math.PI / 2; can.position.y = 0.033; } // (one knocked over)
+    can.position.x = dx; can.position.z = dz; can.castShadow = true; g.add(can);
+  });
+  g.position.set(CANS.x, W.groundHeight(CANS.x, CANS.z), CANS.z); g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(g);
+}
+{ // the palette
+  const hud = $('#sprayHud');
+  hud.innerHTML = COLOURS.map((c, i) => `<button class="sw" type="button" data-c="${i}" style="background:${c}" aria-label="Colour ${(i + 1) % 10}"></button>`).join('')
+    + '<button class="nz" type="button" data-n="-1" aria-label="Thinner spray">–</button><output id="nzOut"></output><button class="nz" type="button" data-n="1" aria-label="Fatter spray">+</button>'
+    + `<button class="away" type="button">Put away${touch ? '' : ' (G)'}</button>`;
+  hud.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.c) setColour(+b.dataset.c); else if (b.dataset.n) setNozzle(SPRAY.nozzle + +b.dataset.n); else if (b.classList.contains('away')) putAway(); b.blur(); });
+  const paint = $('#bPaint');
+  paint.addEventListener('touchstart', (e) => { if (cans) spraying = true; e.preventDefault(); }, { passive: false });
+  for (const ev of ['touchend', 'touchcancel']) paint.addEventListener(ev, () => { spraying = false; SPRAY.end(); });
+}
+function syncSpray() {
+  document.querySelectorAll('#sprayHud .sw').forEach((b, i) => b.classList.toggle('on', COLOURS[i] === SPRAY.colour));
+  $('#nzOut').textContent = ['Thin', 'Medium', 'Fat'][SPRAY.nozzle];
+  if (canInHand) canInHand.children[0].material.color.set(SPRAY.colour);
+}
+function setColour(i) { SPRAY.colour = COLOURS[i]; syncSpray(); }
+function setNozzle(n) { SPRAY.nozzle = n; syncSpray(); }
+function pickUp() {
+  cans = true; $('#sprayHud').hidden = false; $('#cross').hidden = false; document.body.classList.add('cans'); syncSpray();
+  toast('Shaking the cans…');
+  SPRAY.ready().then(() => toast(touch ? 'Hold Spray to paint where the cross is' : 'Hold the mouse button to spray where the cross is')).catch((e) => { console.warn('Spray unavailable', e); toast('The cans are empty, sorry'); putAway(); });
+}
+function putAway() {
+  cans = false; spraying = false; SPRAY.end(); $('#sprayHud').hidden = true; $('#cross').hidden = true; document.body.classList.remove('cans');
+  if (canInHand) { canInHand.parent?.remove(canInHand); canInHand = null; }
+  if (hiss) hiss.g.gain.value = 0;
+}
+// a can in your right hand, in the colour you've picked
+function holdCan() {
+  if (!cans || driving) { if (canInHand && driving) canInHand.visible = false; return; }
+  if (canInHand && canInHand.userData.of === me.root) { canInHand.visible = true; return; }
+  canInHand?.parent?.remove(canInHand);
+  let hand = null; me.root.traverse((o) => { if (o.isBone && /RightHand$/.test(o.name)) hand = o; });
+  const g = new THREE.Group(), body = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.17, 10), new THREE.MeshStandardMaterial({ color: SPRAY.colour, roughness: 0.35, metalness: 0.4 }));
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.033, 0.04, 10), new THREE.MeshStandardMaterial({ color: 0xf2f2ee })); top.position.y = 0.105; g.add(body, top);
+  if (hand) { me.root.updateMatrixWorld(true); const ws = hand.getWorldScale(new THREE.Vector3()).x || 1; g.scale.setScalar(1 / ws); g.position.set(0, 0.08 / ws, 0.03 / ws); hand.add(g); }
+  else { g.position.set(0.3, 1.0, 0.25); me.root.add(g); }
+  g.userData.of = me.root; canInHand = g;
+}
+function sprayFrame(dt) {
+  holdCan();
+  let on = false;
+  if (cans && spraying && !driving && C.mode !== 'aerial') {
+    const ndc = document.pointerLockElement === cv || touch || C.mode === 'first' ? centre : mouseNDC;
+    const pt = SPRAY.spray(ndc, dt);
+    if (pt) {
+      on = true; P.heading = C.yaw + Math.PI; // (face what you're painting)
+      if (Math.random() < dt * 40) traffic?.fx?.paint(pt.x, pt.y, pt.z, SPRAY.colour);
+    }
+  }
+  // the hiss
+  const ctx = AUDIO.ctx;
+  if (ctx && on && !hiss) {
+    const n = ctx.sampleRate, b = ctx.createBuffer(1, n, n), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3200; const g = ctx.createGain(); g.gain.value = 0;
+    src.connect(hp).connect(g).connect(AUDIO.out); src.start(); hiss = { g };
+  }
+  if (hiss) hiss.g.gain.setTargetAtTime(on ? 0.11 : 0, ctx.currentTime, 0.03);
+  SPRAY.refresh();
+}
+$('#bCans').onclick = (e) => { if (cans) putAway(); else pickUp(); e.currentTarget.blur(); };
+
 function goInside() {
   if (!BACK) return;
   try { sessionStorage.setItem('hq-back-from-street', '1'); } catch {}
@@ -444,6 +544,7 @@ function drawMini() {
   mg.translate(R, R); mg.rotate(C.yaw); mg.scale(sc, sc);
   mg.drawImage(mapImg, -(P.x + S.half) * 2, -(P.z + S.half) * 2);
   mg.fillStyle = '#ffd34d'; mg.beginPath(); mg.arc((HOME.x - P.x) * 2, (HOME.z - P.z) * 2, 9 / sc, 0, 7); mg.fill();
+  mg.fillStyle = '#ee5aa6'; mg.strokeStyle = '#111'; mg.lineWidth = 2 / sc; mg.beginPath(); mg.arc((CANS.x - P.x) * 2, (CANS.z - P.z) * 2, 6 / sc, 0, 7); mg.fill(); mg.stroke(); // (the spray cans)
   mg.restore();
   // north
   const n = [-Math.sin(C.yaw) * (R - 14), -Math.cos(C.yaw) * (R - 14)];
@@ -507,6 +608,7 @@ function step(dt) {
   }
   stepCrowd(dt);
   if (traffic) traffic.update(dt, P, crowdOn ? crowd : null, driving ? carCtl : null);
+  BRK.update(dt, P);
   if (driving) followCar(dt);
 
   // camera
@@ -522,6 +624,7 @@ function step(dt) {
   if (C.mode === 'first') { camera.position.copy(camTarget).addScaledVector(dir, -0.15); camera.lookAt(camTarget.x - dir.x, camTarget.y - dir.y, camTarget.z - dir.z); }
   else camera.lookAt(camTarget);
 
+  sprayFrame(dt);
   const sk = SKY.update(dt, camera, P); POST.grade(SKY.state.grade); AUDIO.update(dt, { day: SKY.state.day, rain: SKY.state.wet, hour: sk.h });
   { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
     const span = C.mode === 'aerial' ? 230 : SPAN;
@@ -538,6 +641,8 @@ function step(dt) {
   const cn = !driving && C.mode !== 'aerial' ? nearCar() : null;
   if (cn !== carNear || !!driving !== shownDriving) { carNear = cn; shownDriving = !!driving; $('#bCar').hidden = !carNear && !driving; $('#bCar').classList.toggle('drv', !!driving); $('#bCar').textContent = (driving ? 'Get out' : 'Get in') + (touch ? '' : ' (E)'); }
   if (nd !== nearDoor) { nearDoor = nd; $('#bIn').hidden = !nd || !!carNear || !!driving; }
+  const nc = !driving && C.mode !== 'aerial' && Math.hypot(P.x - CANS.x, P.z - CANS.z) < 2.4;
+  if (nc !== nearCans || $('#bCans').dataset.cans !== String(cans)) { nearCans = nc; $('#bCans').dataset.cans = String(cans); $('#bCans').hidden = !nc || !!carNear; $('#bCans').textContent = (cans ? 'Put the cans back' : 'Pick up the spray cans') + (touch ? '' : ' (E)'); }
   tStreet -= dt;
   if (tStreet < 0) { tStreet = 0.4; const n = nearestStreet(P.x, P.z); if (n && n !== street) { street = n; toast(n); } }
 }
@@ -551,7 +656,7 @@ function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidt
 sizeMini();
 
 // hooks for testing and for loading your own models later
-window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, getIn: (c) => getIn(c), getOut: () => driving && getOut(), get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, getIn: (c) => getIn(c), getOut: () => driving && getOut(), spray: { pickUp: () => pickUp(), set on(v) { spraying = v; }, SPRAY, CANS }, get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
   place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
 
 $('#loading').remove();
