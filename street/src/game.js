@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildWorld, PAVE } from './world.js';
+import { buildWorld, PAVE, NIGHT } from './world.js';
 import { textBillboard } from './textures.js';
 import { loadPeople, makePerson, animatePerson, PEOPLE, psx, setSnap } from './people.js';
 import { randomLook } from './looks.js';
 import { makeSky, WEATHER } from './sky.js';
 import { psxSnap, makePost, snapMaterial } from './post.js';
 import { makeAudio } from './audio.js';
+import { makeTraffic, loadTrees, placeTrees } from './traffic.js';
 psxSnap(matchMedia('(pointer: coarse)').matches ? 230 : 270); setSnap(snapMaterial);
 
 const $ = (s) => document.querySelector(s);
@@ -25,6 +26,7 @@ const BASE = document.documentElement.dataset.models || 'models/';
 const peopleP = loadPeople(BASE);
 const ownP = loadOwn();
 const S = await getJSON(document.documentElement.dataset.scene || 'scene.json');
+const treeKit = await loadTrees(BASE, snapMaterial).catch((e) => { console.warn('Trees unavailable', e); return null; });
 status('Building the streets…');
 await new Promise((r) => setTimeout(r, 30));
 
@@ -82,13 +84,15 @@ sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.04; sun.shadow.radius = 1.
 scene.add(sun, sun.target);
 
 // ------------------------------------------------------------------ the city
-const W = buildWorld(S);
+const W = buildWorld(S, { treeModels: !!treeKit });
 scene.add(W.root);
+if (treeKit) placeTrees(scene, S, treeKit, PAVE);
 scene.background = HORIZON.clone();
 for (const k of ['props', 'text', 'railing', 'container0', 'container1', 'container2', 'container3', 'container4', 'container5']) if (W.mats[k]) snapMaterial(W.mats[k]);
 const SKY = makeSky({ scene, renderer, sun, hemi, skyMat: sky.material, W, touch });
 const POST = makePost(renderer, scene, camera, { touch });
 const AUDIO = makeAudio();
+let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGHT }).then((t) => { traffic = t; }).catch((e) => console.warn('Traffic unavailable', e));
 { // ?time=21:30&weather=rain to start at a given time and weather
   const q = new URLSearchParams(location.search), t = q.get('time'), w = q.get('weather');
   if (t && /^\d{1,2}(:\d{2})?$/.test(t)) { const [hh, mm = 0] = t.split(':').map(Number); SKY.setTime(hh + mm / 60); }
@@ -218,6 +222,7 @@ const crowd = [];
 let crowdOn = true;
 function toggleCrowd() { crowdOn = !crowdOn; for (const n of crowd) n.ch.root.visible = crowdOn; $('#bCrowd').classList.toggle('on', crowdOn); }
 function bump(x, z, self) {
+  if (traffic && traffic.hits(x, z) && !(self ? traffic.hits(self.x, self.z) : traffic.hits(P.x, P.z))) return true; // (cars; if one's pulled up on you, step out)
   if (!crowdOn) return false;
   if (self && Math.hypot(x - P.x, z - P.z) < 0.7) return true;
   for (const n of crowd) if (n !== self && Math.hypot(x - n.x, z - n.z) < 0.6) return true;
@@ -440,6 +445,7 @@ function step(dt) {
   me.root.rotation.y = P.heading;
   me.root.visible = C.mode !== 'first';
   stepCrowd(dt);
+  if (traffic) traffic.update(dt, P, crowdOn ? crowd : null);
 
   // camera
   C.dist = THREE.MathUtils.lerp(C.dist, C.want, Math.min(1, dt * 5));
@@ -480,7 +486,7 @@ function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidt
 sizeMini();
 
 // hooks for testing and for loading your own models later
-window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, crowd, sun, render: () => POST.render(),
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
   place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
 
 $('#loading').remove();

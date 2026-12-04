@@ -106,7 +106,7 @@ export class Grid {
 }
 
 // ------------------------------------------------------------------ the world
-export function buildWorld(S, { perObject = false } = {}) {
+export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
   const root = new THREE.Group(); root.name = 'Shoreditch_EC2A';
   for (const b of S.buildings) if (!DETAIL[b.id]) { const a = autoDetail(b, S.fronts?.[b.id]); if (a) DETAIL[b.id] = a; } // (the rest of the map, from its old look)
   for (const b of S.buildings) { const d = DETAIL[b.id]; if (!d) continue; if (d.t) b.t = d.t; if (d.s) b.s = d.s; b.shop = false; } // laid out from photos (detail.js)
@@ -384,7 +384,7 @@ export function buildWorld(S, { perObject = false } = {}) {
     const a = -(p.a || 0);
     if (p.k === 'tree') {
       const s = 0.8 + (p.v / 100) * 0.55;
-      prop('tree', placed(P.tree[p.v % P.tree.length], p.x, PAVE, p.z, p.v, s), 'Tree_' + pc++); addSolidCircle(p.x, p.z, 0.3, 3);
+      if (!treeModels) prop('tree', placed(P.tree[p.v % P.tree.length], p.x, PAVE, p.z, p.v, s), 'Tree_' + pc++); addSolidCircle(p.x, p.z, 0.3, 3); // (the tree pack's trees go on top, traffic.js)
     } else if (p.k === 'lamp') { prop('lamp', placed(P.lamp, p.x, PAVE, p.z, a), 'Lamp_' + pc++); addSolidCircle(p.x, p.z, 0.15, 6); const pa = p.a || 0; lamps.push([p.x + Math.cos(pa) * 1.15, PAVE + 5.9, p.z + Math.sin(pa) * 1.15]); }
     else if (p.k === 'bench') { prop('bench', placed(P.bench, p.x, PAVE, p.z, a), 'Bench_' + pc++); addSolidCircle(p.x, p.z, 0.5, 0.9); }
     else if (p.k === 'bikes') { prop('bikes', placed(P.bikes, p.x, PAVE, p.z, a), 'Bike_stands_' + pc++); addSolidCircle(p.x, p.z, 0.6, 0.9); }

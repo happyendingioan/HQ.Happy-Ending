@@ -107,3 +107,46 @@ S['detail'] = 'niy-2026-12'
 json.dump(S, open(P, 'w'), separators=(',', ':'))
 print('brickpave', len(S['brickpave']), 'plazastone', len(S['plazastone']), 'channel', len(S['channel']), 'south strip', len(polys(strip)),
       'conc', sum(1 for v in S['viaducts'] if v.get('conc')), 'skip', sum(1 for v in S['viaducts'] if v.get('skip')))
+
+# ---- the road network for traffic: street centre lines cut at every junction, kept where there's carriageway
+# wide enough for two lanes; each piece gets a lane each way, 1.7 m to the left of the centre (we drive on the left)
+from shapely.ops import unary_union as _uu
+road_all = unary_union([P_(r) for r in S['roads']])
+segs = _uu([LineString(st['l']) for st in S['streets'] if len(st['l']) > 1])
+segs = list(getattr(segs, 'geoms', [segs]))
+def width_at(ls, t):
+    p = ls.interpolate(t); q = ls.interpolate(min(ls.length, t + 0.5)); q0 = ls.interpolate(max(0, t - 0.5))
+    dx, dz = q.x - q0.x, q.y - q0.y; n = math.hypot(dx, dz) or 1; nx, nz = -dz / n, dx / n
+    probe = LineString([(p.x - nx * 12, p.y - nz * 12), (p.x + nx * 12, p.y + nz * 12)]).intersection(road_all)
+    parts = [g for g in getattr(probe, 'geoms', [probe]) if not g.is_empty and g.distance(p) < 0.6]
+    return parts[0].length if parts else 0
+keyof = lambda c: (round(c[0] / 0.6), round(c[1] / 0.6))
+nodes, nidx, edges = [], {}, []
+H = S['half'] - 6
+for ls in segs:
+    if ls.length < 4 or ls.geom_type != 'LineString': continue
+    ws = [width_at(ls, ls.length * f) for f in (0.25, 0.5, 0.75)]
+    w = sorted(ws)[1]
+    if w < 4.6 or road_all.intersection(ls.buffer(0.5)).area < ls.buffer(0.5).area * 0.75: continue
+    if any(abs(c) > H for xy in ls.coords for c in xy): continue
+    ids = []
+    for c in (ls.coords[0], ls.coords[-1]):
+        k = keyof(c)
+        if k not in nidx: nidx[k] = len(nodes); nodes.append([r2(c[0]), r2(c[1])])
+        ids.append(nidx[k])
+    if ids[0] == ids[1]: continue
+    off = min(1.75, w / 4)
+    lf = ls.parallel_offset(off, 'left', join_style=2)
+    lr = LineString(list(ls.coords)[::-1]).parallel_offset(off, 'left', join_style=2)
+    def pts(g):
+        if g.geom_type != 'LineString': g = max(getattr(g, 'geoms', []), key=lambda x: x.length, default=None)
+        return [[r2(x), r2(y)] for x, y in g.simplify(0.15).coords] if g is not None and not g.is_empty else None
+    f_, r_ = pts(lf), pts(lr)
+    if not f_ or not r_ or len(f_) < 2 or len(r_) < 2: continue
+    edges.append({'a': ids[0], 'b': ids[1], 'w': round(w, 1), 'f': f_, 'r': r_})
+# drop the bits that only lead to dead ends a few metres long
+deg = [0] * len(nodes)
+for e in edges: deg[e['a']] += 1; deg[e['b']] += 1
+S['traffic'] = {'nodes': nodes, 'edges': edges}
+print('traffic:', len(nodes), 'nodes,', len(edges), 'road pieces,', round(sum(LineString(e['f']).length for e in edges)), 'm of road,', sum(1 for d in deg if d == 1), 'dead ends')
+json.dump(S, open(P, 'w'), separators=(',', ':'))
