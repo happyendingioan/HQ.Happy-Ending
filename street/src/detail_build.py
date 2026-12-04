@@ -122,6 +122,11 @@ for side in (1, -1):
             if part.length > 1: ys.append([[r2(x), r2(y)] for x, y in part.coords])
 S['yellow'] = ys
 
+# ---- Boxpark: two little 20 m towers mapped inside its outline (they aren't there), and the astroturf lawn at its
+# east end by Braithwaite Street
+S['buildings'] = [b for b in S['buildings'] if b['id'] not in (637312542, 637312546)]
+S['pitch'] = [p for p in S['pitch'] if not p.get('boxlawn')] + [{**pj(box(186.6, 100.6, 198.6, 113.6)), 'boxlawn': 1}]
+
 # ---- street-facing faces of every building (detail.js gives these real openings; the backs stay plain)
 import math
 from shapely.strtree import STRtree
