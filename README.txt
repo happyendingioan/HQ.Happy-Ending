@@ -270,6 +270,19 @@ OUT ON THE STREET (street/)
   Paint lands on see-through 2 m canvas patches laid 12 mm off each flat surface; strokes are kept per office in
   api/spray (KV SCENES, newest 1500) like the toilets' api/wall, or in this browser if that isn't set up. Paint on
   cars is just for now.
+  Litter and rats (street/src/litter.js, models/litter/): about 12,000 bits of rubbish (fag ends, napkins, newspapers,
+  cups, cans, bottles, pizza boxes, cardboard boxes, bin bags) scattered from a fixed seed, so it's the same street
+  for everyone: in the gutters, heaped against walls, around bins and bags, a few loose on the pavement and road.
+  Only what's within 75 m of you is drawn (one instanced mesh per piece). Everything sleeps until something disturbs
+  it: a passing car's wind blows paper and cups about (harder behind it, and harder the faster it goes), anything it
+  hits or runs over is thrown or punted (bags and boxes only move if hit), and you kick cans and bottles as you walk.
+  Paper flutters, cans and bottles roll and clink, upright bottles and cups fall over, and kerbs stop things rolling
+  up out of the gutter. Now and then (more often at night) a rat runs along a wall near you, stops to sniff, sometimes
+  darts across the road, bolts if you get close, turns back from cars and squeaks.
+  The rubbish comes from two paid packs (PSX Disposed by Loading Screen, PSX Motel trash by AssetsFactory) whose
+  licences forbid giving the files out on their own, and this repo is public, so they're baked into one combined
+  litter.glb rather than committed as the original files. Keep the original packs out of the repo. The rat is
+  models/litter/rat.glb, converted from the Rat.obj you supplied (it came without a licence; check where it's from).
   Animation: Quaternius's Universal Animation Library 1 and 2 (CC0). The clips used (idle, walk, formal walk, jog,
   sprint, jump, landing, dive-roll, on the phone, arms folded, chatting, no, yes, dancing) are baked into
   models/people/anims_ual.json as each bone's world turn from the T-pose plus the hips' height, and retargeted onto

@@ -12,6 +12,7 @@ import { makeTraffic, loadTrees, placeTrees } from './traffic.js';
 import { makeCarSound } from './carsound.js';
 import { makeBreakables } from './breakables.js';
 import { makeSpray, COLOURS, NOZZLES } from './spray.js';
+import { makeLitter } from './litter.js';
 psxSnap(matchMedia('(pointer: coarse)').matches ? 230 : 270); setSnap(snapMaterial);
 
 const $ = (s) => document.querySelector(s);
@@ -109,6 +110,9 @@ const carEnv = {
   hit: (x, z, car, v) => BRK.hit(x, z, car, v), posts: BRK,
   ground: (x, z) => W.groundHeight(x, z), get grip() { return 1 - (SKY.state.wet || 0) * 0.25; }, sound: CARSND, camera, renderer,
 };
+// litter that passing cars blow about and you can kick, and the odd rat (litter.js)
+let litter = null; makeLitter({ scene, base: BASE, prep: snapMaterial, S, PAVE, camera, audio: AUDIO, ground: (x, z) => W.groundHeight(x, z), solid: (x, z, floor) => carEnv.solid(x, z, floor),
+  isNight: () => (SKY.state.day ?? 1) < 0.35 }).then((l) => { litter = l; }).catch((e) => console.warn('Litter unavailable', e));
 let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGHT, env: carEnv }).then((t) => { traffic = t; }).catch((e) => console.warn('Traffic unavailable', e));
 { // ?time=21:30&weather=rain to start at a given time and weather
   const q = new URLSearchParams(location.search), t = q.get('time'), w = q.get('weather');
@@ -609,6 +613,7 @@ function step(dt) {
   stepCrowd(dt);
   if (traffic) traffic.update(dt, P, crowdOn ? crowd : null, driving ? carCtl : null);
   BRK.update(dt, P);
+  if (litter) litter.update(dt, P, traffic ? traffic.cars : [], !driving);
   if (driving) followCar(dt);
 
   // camera
@@ -656,7 +661,7 @@ function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidt
 sizeMini();
 
 // hooks for testing and for loading your own models later
-window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, getIn: (c) => getIn(c), getOut: () => driving && getOut(), spray: { pickUp: () => pickUp(), set on(v) { spraying = v; }, SPRAY, CANS }, get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, getIn: (c) => getIn(c), getOut: () => driving && getOut(), spray: { pickUp: () => pickUp(), set on(v) { spraying = v; }, SPRAY, CANS }, get me() { return me; }, get traffic() { return traffic; }, get litter() { return litter; }, crowd, sun, render: () => POST.render(),
   place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
 
 $('#loading').remove();
