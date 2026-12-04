@@ -264,7 +264,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
       const side = lx >= 0 ? 1 : -1;
       for (const sd of [side, -side]) { // jump to whichever side is clear
         const nx = c.x + ch * sd * (hw + 0.15) + sh * lz, nz = c.z - sh * sd * (hw + 0.15) + ch * lz;
-        if (!env.solid(nx, nz, c.y)) { const k = self ? 1 : Math.min(1, dt * 14); p.x += (nx - p.x) * k; p.z += (nz - p.z) * k; if (!self) { p.h = Math.atan2(nx - c.x, nz - c.z); p.wait = 0.8; } return; }
+        if (!env.solid(nx, nz, c.y)) { const k = self ? 1 : Math.min(1, dt * 14); p.x += (nx - p.x) * k; p.z += (nz - p.z) * k; if (!self) { p.h = Math.atan2(nx - c.x, nz - c.z); p.wait = Math.max(p.wait || 0, 0.8); if (!(p.rollT > 0) && sp > 3) { p.dive = true; p.rollT = 1.6; } } return; }
       }
     };
     for (const c of phys) {

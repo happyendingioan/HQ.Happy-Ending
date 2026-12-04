@@ -253,6 +253,11 @@ OUT ON THE STREET (street/)
   Hit a car in traffic and it comes loose: its driver brakes, honks, waits, steers back to its lane and carries on,
   or if it's wrecked or stuck it's towed away once you're out of sight. Skid marks, tyre smoke, sparks, a smoking
   engine when it's badly hurt (it dies at zero). Engine pitch follows the revs through the gears (carsound.js).
+  Animation: Quaternius's Universal Animation Library 1 and 2 (CC0). The clips used (idle, walk, formal walk, jog,
+  sprint, jump, landing, dive-roll, on the phone, arms folded, chatting, no, yes, dancing) are baked into
+  models/people/anims_ual.json as each bone's world turn from the T-pose plus the hips' height, and retargeted onto
+  the Mixamo-rigged characters (you and the passers-by) in people.js. Passers-by stop for a phone call, a stretch or
+  a little dance, and dive out of the way of cars.
   The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
   with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
   grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and

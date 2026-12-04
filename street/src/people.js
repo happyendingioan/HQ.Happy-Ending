@@ -62,17 +62,49 @@ function retarget(tpl, byName, anims){
         inv.copy(pw).invert().multiply(w).toArray(out[b], f * 4);                     // as a turn from its parent
       }
     }
-    clips[n] = new THREE.AnimationClip(n, (a.frames - 1) / a.fps, Object.entries(out).map(([b, v]) => new THREE.QuaternionKeyframeTrack(byName[b].name + '.quaternion', times, v)));
+    const tracks = Object.entries(out).map(([b, v]) => new THREE.QuaternionKeyframeTrack(byName[b].name + '.quaternion', times, v));
+    if (a.hipY && anims.hipY) { // the hips rising and falling (a roll goes right down to the ground), scaled to this body
+      const hips = byName.Hips, w0 = hips.getWorldPosition(new THREE.Vector3()), k = w0.y / anims.hipY, pinv = hips.parent.matrixWorld.clone().invert();
+      const pos = new Float32Array(a.frames * 3), v = new THREE.Vector3();
+      for (let f = 0; f < a.frames; f++) { v.set(w0.x, w0.y + a.hipY[f] * k, w0.z).applyMatrix4(pinv).toArray(pos, f * 3); }
+      tracks.push(new THREE.VectorKeyframeTrack(hips.name + '.position', times, pos));
+    }
+    clips[n] = new THREE.AnimationClip(n, (a.frames - 1) / a.fps, tracks);
   }
   return clips;
 }
 
 
-let kitsOnce = null;
+let kitsOnce = null, UAL = null;
+const ONCE = new Set(['jump_land', 'roll', 'yes']), OLD = new Set(['sit_idle', 'sit_idle2', 'sit_idle3', 'sit_pose', 'sit_talk', 'sit_aggravated', 'stand_talk', 'point']);
+export const MOODS = ['idle', 'idle', 'idle', 'phone', 'phone', 'fold', 'fold', 'talk', 'no', 'dance'];
+function actionsFor(mixer, clips) {
+  const actions = {};
+  for (const [n, clip] of Object.entries(clips)) {
+    const a = mixer.clipAction(clip);
+    if (ONCE.has(n)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    else if (OLD.has(n) || (!UAL && n !== 'walk')) a.setLoop(THREE.LoopPingPong, Infinity);
+    actions[n] = a;
+  }
+  return actions;
+}
+// animations for a character that wasn't made here (your own from the office): the same retargeting onto its bones
+export function rigCharacter(root) {
+  if (!UAL) return null;
+  root.updateMatrixWorld(true);
+  const byName = {}; root.traverse((o) => { if (o.isBone) byName[o.name.replace(/^mixamorig:?/, '')] = o; });
+  if (!byName.Hips) return null;
+  const clips = retarget(root, byName, UAL), body = byName.Hips.parent;
+  const mixer = new THREE.AnimationMixer(root), ch = { root, body, mixer, actions: actionsFor(mixer, clips), cur: null };
+  play(ch, 'idle', 0); return ch;
+}
 export function loadPeople(base = 'models/'){ return kitsOnce ||= (async () => {
   const loader = new GLTFLoader();
   const get = window.__getJSON || (async (n, raw) => { const t = await (await fetch(n)).text(); return raw ? t : JSON.parse(t); });
   const anims = await get(base + 'people/anims.json');
+  // Quaternius's Universal Animation Library (CC0): walk, jog, sprint, jump, a dive-roll, and idles (phone, arms
+  // folded, chatting, dancing...), baked to the same format by bones' world turns from their T-pose
+  UAL = await get(base + 'people/anims_ual.json').catch(() => null);
   return Promise.all(PEOPLE.map(async (file) => {
     const inl = document.querySelector(`script[data-file="${base}street/${file}.gltf.json"]`);
     const g = inl ? await loader.parseAsync(inl.textContent, '') : await loader.loadAsync(base + 'street/' + file + '.glb');
@@ -81,7 +113,7 @@ export function loadPeople(base = 'models/'){ return kitsOnce ||= (async () => {
     const byName = {}; tpl.traverse(o => { if(o.isBone) byName[o.name.replace(/^mixamorig:?/, '')] = o; });
     let map = null; tpl.traverse(o => { if(o.isMesh && o.material.map) map = o.material.map; });
     if(map){ map.colorSpace = THREE.SRGBColorSpace; map.magFilter = THREE.NearestFilter; map.generateMipmaps = false; map.minFilter = THREE.LinearFilter; }
-    const clips = retarget(tpl, byName, anims);
+    const clips = { ...retarget(tpl, byName, anims), ...(UAL ? retarget(tpl, byName, UAL) : {}) };
     return { file, woman: file.startsWith('Female'), tpl, map, clips };
   }));
 })(); }
@@ -91,9 +123,8 @@ export function makePerson(kit){
   body.scale.multiplyScalar(SCALE); root.add(body);
   const mat = psx(new THREE.MeshBasicMaterial({ map: kit.map }));
   body.traverse(o => { if(o.isMesh){ o.material = mat; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
-  const mixer = new THREE.AnimationMixer(body), actions = {};
-  for(const [n, clip] of Object.entries(kit.clips)){ const a = mixer.clipAction(clip); if(n !== 'walk') a.setLoop(THREE.LoopPingPong, Infinity); actions[n] = a; }
-  const ch = { kit, root, body, mixer, actions, cur: null };
+  const mixer = new THREE.AnimationMixer(body), actions = actionsFor(mixer, kit.clips);
+  const ch = { kit, root, body, mixer, actions, cur: null, formal: Math.random() < 0.3 && !!actions.walk_formal };
   play(ch, 'idle', 0); ch.actions.idle.time = Math.random() * kit.clips.idle.duration;
   return ch;
 }
@@ -103,9 +134,23 @@ function play(ch, name, fade = .3){
   if(ch.cur && fade > 0) ch.actions[ch.cur].crossFadeTo(next, fade, false); else if(ch.cur) ch.actions[ch.cur].stop();
   ch.cur = name;
 }
-// speed in m/s; the walk cycle is matched to about 1.5 m/s and sped up for jogging
-export function animatePerson(ch, speed, dt, mood = 'idle'){
-  play(ch, speed > .35 ? 'walk' : mood);
-  if(ch.cur === 'walk') ch.actions.walk.setEffectiveTimeScale(Math.min(2.6, Math.max(.6, speed / 1.5)));
+// speed in m/s. Walk, jog and sprint cycles each matched to their own pace; in the air, the jump pose; a one-off
+// (a roll, landing from a jump) plays through before anything else
+export function animatePerson(ch, speed, dt, mood = 'idle', air = false){
+  const A = ch.actions;
+  if (ch.once === 'jump_land' && (speed > 0.5 || air)) ch.once = null; // (walking or running off a landing)
+  if (ch.once) { const a = A[ch.once]; if (a && a.isRunning() && a.time < a.getClip().duration - 0.05) { ch.mixer.update(dt); return; } ch.once = null; }
+  let name = A[mood] ? mood : 'idle', ts = 1;
+  if (air && A.jump_loop) name = 'jump_loop';
+  else if (speed > 4.2 && A.sprint) { name = 'sprint'; ts = speed / 6.2; }
+  else if (speed > 2.3 && A.jog) { name = 'jog'; ts = speed / 3.6; }
+  else if (speed > .35) { name = ch.formal ? 'walk_formal' : 'walk'; ts = speed / (A.jog ? 1.35 : 1.5); }
+  play(ch, name, 0.22);
+  if (name !== mood) A[name].setEffectiveTimeScale(Math.min(2.6, Math.max(.6, ts)));
   ch.mixer.update(dt);
+}
+export function playOnce(ch, name){
+  if (!ch.actions[name]) return;
+  if (ch.cur === name) ch.actions[name].reset().play(); else play(ch, name, 0.12);
+  ch.once = name;
 }

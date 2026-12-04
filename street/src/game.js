@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildWorld, PAVE, NIGHT } from './world.js';
 import { textBillboard } from './textures.js';
-import { loadPeople, makePerson, animatePerson, PEOPLE, psx, setSnap } from './people.js';
+import { loadPeople, makePerson, animatePerson, playOnce, rigCharacter, MOODS, PEOPLE, psx, setSnap } from './people.js';
 import { randomLook } from './looks.js';
 import { makeSky, WEATHER } from './sky.js';
 import { psxSnap, makePost, snapMaterial } from './post.js';
@@ -153,11 +153,12 @@ let me = makeMe(); scene.add(me.root);
 function restPose(root) { const m = new Map(); root.traverse((o) => { if (o.isBone) m.set(o, o.quaternion.clone()); }); return m; }
 function makeMe() {
   if (pick < 0 && own) {
-    const ch = own.make();
+    const ch = own.make(); let rig = null; try { rig = rigCharacter(ch.root); } catch (e) { console.warn('Street animations unavailable on your character', e); } // (the street's animations on your office character)
+    if (rig) return { root: ch.root, ch: rig, ual: true, update: (sp, dt, air) => animatePerson(rig, sp, dt, 'idle', air) };
     return { root: ch.root, rest: restPose(ch.root), update: (sp, dt) => own.C.animate(ch, { sitting: false, talking: false, walking: sp > 0.35, walkSpeed: Math.max(0.6, sp > 3 ? 2.5 : sp), pointing: false, yaw: 0, nod: 0 }, dt) };
   }
-  const ch = makePerson(kits[pick]);
-  return { root: ch.root, rest: restPose(ch.root), update: (sp, dt) => animatePerson(ch, sp > 3 ? 2.35 : sp, dt) };
+  const ch = makePerson(kits[pick]), ual = !!ch.actions.sprint;
+  return { root: ch.root, ch, ual, rest: restPose(ch.root), update: (sp, dt, air) => animatePerson(ch, ual ? sp : sp > 3 ? 2.35 : sp, dt, 'idle', air) };
 }
 // running: a toggle (R, or the Run button) as well as holding Shift; the walk cycle is turned into a run by
 // lengthening every swing of the legs and arms from the standing pose, bending the elbows and leaning in
@@ -222,7 +223,7 @@ const crowd = [];
       if (blocked(x, z, PAVE, 0.4) || W.onRoad(x, z)) continue;
       const k = kits[(i + 2) % kits.length], ch = makePerson(k);
       ch.root.position.set(x, floorAt(x, z, 0), z); scene.add(ch.root);
-      crowd.push({ ch, x, z, h: rnd() * 6.283, v: 1.1 + rnd() * 0.45, wait: rnd() * 4, walk: 0, turn: 0 }); break;
+      crowd.push({ ch, x, z, h: rnd() * 6.283, v: 1.1 + rnd() * 0.45, wait: rnd() * 4, walk: 0, turn: 0, mood: MOODS[Math.floor(rnd() * MOODS.length)] }); break;
     }
   }
 }
@@ -239,6 +240,8 @@ function stepCrowd(dt) {
   if (!crowdOn) return;
   for (const n of crowd) {
     const far = Math.hypot(n.x - camera.position.x, n.z - camera.position.z) > 140;
+    if (n.dive) { n.dive = false; playOnce(n.ch, 'roll'); n.wait = Math.max(n.wait, 1.3); n.mood = 'idle'; }
+    n.rollT = (n.rollT || 0) - dt;
     if (n.wait > 0) { n.wait -= dt; n.speed = 0; if (n.wait <= 0) { n.walk = 6 + Math.random() * 14; } }
     else {
       const fx = Math.sin(n.h), fz = Math.cos(n.h), ahead = 1.4;
@@ -249,12 +252,12 @@ function stepCrowd(dt) {
       } else {
         n.h += Math.sin(performance.now() / 2300 + n.v * 9) * 0.25 * dt; // gentle drift
         n.x += fx * n.v * dt; n.z += fz * n.v * dt; n.speed = n.v; n.walk -= dt;
-        if (n.walk <= 0) n.wait = 2 + Math.random() * 6;
+        if (n.walk <= 0) { n.wait = 3 + Math.random() * 9; n.mood = MOODS[Math.floor(Math.random() * MOODS.length)]; } // (stop for a chat on the phone, a stretch, a little dance)
       }
     }
     n.ch.root.position.set(n.x, floorAt(n.x, n.z, PAVE + 0.1), n.z);
     let d = n.h - n.ch.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); n.ch.root.rotation.y += d * Math.min(1, dt * 6);
-    if (!far) animatePerson(n.ch, n.speed, dt); else n.ch.mixer.update(0);
+    if (!far) animatePerson(n.ch, n.speed, dt, n.mood || 'idle'); else n.ch.mixer.update(0);
     n.ch.root.visible = !far || C.mode === 'aerial';
   }
 }
@@ -491,11 +494,13 @@ function step(dt) {
   if ((keys.has('Space') || touchJump) && P.grounded) { P.vy = 5.4; P.grounded = false; }
   touchJump = false;
   P.vy -= 15 * dt; P.y += P.vy * dt;
+  P.air = P.grounded ? 0 : (P.air || 0) + dt;
+  if (P.y <= floor && P.air > 0.45 && me.ch) playOnce(me.ch, 'jump_land');
   if (P.y <= floor) { if (floor - P.y < 0.45) { P.y = THREE.MathUtils.lerp(P.y, floor, Math.min(1, dt * 18)); if (Math.abs(P.y - floor) < 0.02) P.y = floor; } else P.y = floor; P.vy = 0; P.grounded = true; }
   else if (P.y - floor > 0.05) P.grounded = false;
   // animate
-  me.update(P.grounded ? sp : 0, dt);
-  runPose(me, P.grounded && sp > 3 ? 1 : 0, dt);
+  me.update(P.grounded ? sp : 0, dt, !P.grounded && P.air > 0.12);
+  if (!me.ual) runPose(me, P.grounded && sp > 3 ? 1 : 0, dt);
   me.root.position.set(P.x, P.y, P.z);
   me.root.rotation.y = P.heading;
   me.root.visible = C.mode !== 'first';
