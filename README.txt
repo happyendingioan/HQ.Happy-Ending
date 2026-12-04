@@ -235,6 +235,12 @@ OUT ON THE STREET (street/)
   lights, and the Overground's curve as a concrete deck on columns that you can walk under. All its signs, boards and
   graphics are made up. street/src/detail_build.py then adds the ground changes to scene.json (a real south pavement,
   brick pavers, granite kerb channels, the yard's stone paving, no yellow lines): run it after build.py.
+  Beyond New Inn Yard, street/src/survey.js describes buildings from a Street View survey (Dec 2026, working out
+  from New Inn Yard: everything within 90 m, then the main streets to 160 m), one line per face, which gen() lays
+  out bay by bay (shopfronts, steel/sash/modern windows, doors, shutters, arches, cornices, awnings, billboards).
+  Every other street-facing face gets the same treatment automatically from its old look (autoDetail), using the
+  list of street faces detail_build.py writes into scene.json. survey_plan.py lists the faces and viewpoints for
+  the next ring: python3 street/src/survey_plan.py 160 260.
   The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
   with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
   grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and

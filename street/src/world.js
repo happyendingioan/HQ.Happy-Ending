@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { makeDetail, DETAIL } from './detail.js';
+import { autoDetail } from './survey.js';
 
 export const GROUND = 4.2, FLOOR = 3.3, PAVE = 0.12;
 // shared by every lit window: uLit = how dark it is (0 day .. 1 night), uFrac = the share of windows with a light on
@@ -107,6 +108,7 @@ export class Grid {
 // ------------------------------------------------------------------ the world
 export function buildWorld(S, { perObject = false } = {}) {
   const root = new THREE.Group(); root.name = 'Shoreditch_EC2A';
+  for (const b of S.buildings) if (!DETAIL[b.id]) { const a = autoDetail(b, S.fronts?.[b.id]); if (a) DETAIL[b.id] = a; } // (the rest of the map, from its old look)
   for (const b of S.buildings) { const d = DETAIL[b.id]; if (!d) continue; if (d.t) b.t = d.t; if (d.s) b.s = d.s; b.shop = false; } // laid out from photos (detail.js)
   const mats = {}, buckets = new Map();
   const std = (key, o) => (mats[key] ||= Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: true, ...o }), { name: key }));

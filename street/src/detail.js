@@ -304,7 +304,7 @@ for (const [id, d] of Object.entries(SURVEY)) if (!DETAIL[id]) DETAIL[id] = d;  
 // ------------------------------------------------------------------ building it
 export function makeDetail(ctx) {
   const { S, add, std, mats, Quads, finish, litWindows, addSolidPoly, addSolidCircle, addSolidLine, onRoad, PAVE, lamps } = ctx;
-  const solid = (hex) => { const c = canvas(4, 4); const g = c.getContext('2d'); g.fillStyle = hex; g.fillRect(0, 0, 4, 4); return tex(c); }, white = solid('#fff'), dimLit = solid('#5a5a5a'), shopLit = solid('#9a9a9a');
+  const solid = (hex) => { const c = canvas(4, 4); const g = c.getContext('2d'); g.fillStyle = hex; g.fillRect(0, 0, 4, 4); return tex(c); }, white = solid('#fff'), dimLit = solid('#5a5a5a'), shopLit = solid('#767676');
   // wall finishes: [texture, metres per tile u, v]
   const FIN = {
     b_multi: [brickTex({ cols: ['#7a4433', '#874c37', '#6c3b2d', '#7d4532', '#95603f', '#8c5a40', '#a8875f', '#5e3529', '#45291f', '#6e4a3a'], mortar: '#6f6a64' }), 1.8, 1.8],

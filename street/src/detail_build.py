@@ -83,6 +83,26 @@ def gone(p):
     return p['k'] in ('lamp', 'bin') and -28 < p['x'] < 22 and -20 < p['z'] < -3
 S['props'] = [p for p in S['props'] if not gone(p)]
 
+# ---- street-facing faces of every building (detail.js gives these real openings; the backs stay plain)
+import math
+from shapely.strtree import STRtree
+lines = [LineString(st['l']) for st in S['streets'] if len(st['l']) > 1]
+tree = STRtree(lines)
+fronts = {}
+for b in S['buildings']:
+    if b['b'] >= 2: continue
+    r = b['o']; P0 = Polygon(r)
+    for i in range(len(r)):
+        a_, c_ = r[i], r[(i + 1) % len(r)]
+        L = math.hypot(c_[0] - a_[0], c_[1] - a_[1])
+        if L < 3.5: continue
+        nx, nz = -(c_[1] - a_[1]) / L, (c_[0] - a_[0]) / L
+        mx, mz = (a_[0] + c_[0]) / 2, (a_[1] + c_[1]) / 2
+        if P0.contains(Point(mx + nx * 0.05, mz + nz * 0.05)): nx, nz = -nx, -nz
+        probe = LineString([(mx + nx * 0.5, mz + nz * 0.5), (mx + nx * 24, mz + nz * 24)])
+        if any(lines[j].intersects(probe) for j in tree.query(probe)): fronts.setdefault(str(b['id']), []).append(i)
+S['fronts'] = fronts
+
 S['detail'] = 'niy-2026-12'
 json.dump(S, open(P, 'w'), separators=(',', ':'))
 print('brickpave', len(S['brickpave']), 'plazastone', len(S['plazastone']), 'channel', len(S['channel']), 'south strip', len(polys(strip)),
