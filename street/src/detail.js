@@ -3,6 +3,7 @@
 // end, as you stand in the street facing it); the ground changes (pavers, channels, the yard) come from detail_build.py.
 // All the signage and graphics are made up: no real brands, agents or artists' work.
 import * as THREE from 'three';
+import { SURVEY } from './survey.js';
 
 // ------------------------------------------------------------------ textures (canvas, world-scaled)
 let seed = 91;
@@ -139,6 +140,39 @@ function atlasTex() {
   return tex(c, false);
 }
 
+// a mural of our own: big flowers and leaves on a dark ground, a band of diamonds (one tile = 12 m x 14 m)
+function muralTex() {
+  const W = 512, H = 600, c = canvas(W, H), g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#1c2440'); gr.addColorStop(1, '#3a1830'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) { // leaves
+    const x = rnd() * W, y = rnd() * H, a = rnd() * 6.28, l = 40 + rnd() * 70; g.save(); g.translate(x, y); g.rotate(a);
+    g.fillStyle = pick(['#1f6f6a', '#2e8c7a', '#5bb3a3', '#174d4a']); g.beginPath(); g.ellipse(0, 0, l, l * 0.3, 0, 0, 7); g.fill(); g.restore();
+  }
+  for (let i = 0; i < 7; i++) { // flowers
+    const x = rnd() * W, y = rnd() * H, r = 24 + rnd() * 40, col = pick(['#f3efe4', '#f2a7b8', '#e86a5c', '#f4c95d', '#c9b6f2']);
+    for (let p = 0; p < 6; p++) { g.save(); g.translate(x, y); g.rotate(p * Math.PI / 3 + i); g.fillStyle = col; g.beginPath(); g.ellipse(r * 0.6, 0, r * 0.62, r * 0.3, 0, 0, 7); g.fill(); g.restore(); }
+    g.fillStyle = '#e8b02f'; g.beginPath(); g.arc(x, y, r * 0.22, 0, 7); g.fill();
+  }
+  for (let x = 0; x < W; x += 32) { g.fillStyle = (x / 32) % 2 ? '#e86a5c' : '#f3efe4'; g.beginPath(); g.moveTo(x, 520); g.lineTo(x + 16, 500); g.lineTo(x + 32, 520); g.lineTo(x + 16, 540); g.fill(); }
+  noise(g, W, H, 1500, 0.05); return tex(c);
+}
+
+// made-up billboard posters: four bands of 1024 x 256
+const ADS = [0, 1, 2, 3].map((i) => [0, 1 - (i + 1) / 4, 1, 1 - i / 4]);
+function adsTex() {
+  const W = 1024, H = 1024, c = canvas(W, H), g = c.getContext('2d');
+  const band = (i, draw) => { g.save(); g.translate(0, i * 256); g.beginPath(); g.rect(0, 0, W, 256); g.clip(); draw(g); g.restore(); };
+  band(0, (g) => { const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, '#d9b48a'); gr.addColorStop(1, '#8a5a3a'); g.fillStyle = gr; g.fillRect(0, 0, W, 256);
+    g.fillStyle = '#3b2a1e'; g.beginPath(); g.ellipse(330, 120, 70, 90, 0, 0, 7); g.fill(); g.fillRect(250, 190, 160, 70); g.fillStyle = '#f4efe6'; g.fillRect(0, 200, W, 56);
+    g.fillStyle = '#1d1d1d'; g.font = '700 44px Georgia, serif'; g.textAlign = 'center'; g.fillText('MERIDIAN  &  CO', W / 2, 243); });
+  band(1, (g) => { g.fillStyle = '#e8432f'; g.fillRect(0, 0, W, 256); g.fillStyle = '#fff4e0'; g.font = '900 96px "Helvetica Neue", Arial, sans-serif'; g.fillText('BIG FIZZ', 60, 150);
+    g.font = '600 32px Arial'; g.fillText('now in cherry', 66, 205); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(820, 128, 100, 0, 7); g.fill(); });
+  band(2, (g) => { g.fillStyle = '#10243e'; g.fillRect(0, 0, W, 256); g.fillStyle = '#7fd1ff'; for (let i = 0; i < 9; i++) g.fillRect(560 + i * 50, 40 + (i % 3) * 30, 30, 160); g.fillStyle = '#fff'; g.font = '700 58px "Helvetica Neue", Arial'; g.fillText('Stream it all.', 50, 130); g.font = '500 28px Arial'; g.fillText('PULSE+  ·  first month free', 52, 182); });
+  band(3, (g) => { g.fillStyle = '#efe6d2'; g.fillRect(0, 0, W, 256); g.fillStyle = '#2f5d3a'; g.fillRect(0, 0, 340, 256); g.fillStyle = '#efe6d2'; g.font = 'italic 700 54px Georgia'; g.fillText('Oat & Co', 50, 140);
+    g.fillStyle = '#2f5d3a'; g.font = '700 46px Georgia'; g.fillText('Good mornings, made simple.', 380, 140); });
+  return tex(c, false);
+}
+
 // ------------------------------------------------------------------ the buildings, bay by bay
 // u: metres from the left end of the face (standing in the street facing it), y: metres up from the pavement.
 // open: holes in the wall; each holds parts stacked bottom to top. zones: other wall finishes over areas.
@@ -265,6 +299,7 @@ export const DETAIL = {
   1378906795: { faces: { 0: hotel() } },                                                 // the hotel's low wing in the yard
   498820078: { s: 'modern', faces: { 3: hotelTower(32.4, 33.9) } },                       // and its tower over the yard
 };
+for (const [id, d] of Object.entries(SURVEY)) if (!DETAIL[id]) DETAIL[id] = d;          // the streets around, from Street View (survey.js)
 
 // ------------------------------------------------------------------ building it
 export function makeDetail(ctx) {
@@ -281,6 +316,14 @@ export function makeDetail(ctx) {
     b_whitepaint: [brickTex({ cols: ['#d8d6d0', '#dedcd6', '#d2d0ca'], mortar: '#c9c7c1', paint: 0.72 }), 1.8, 1.8],
     b_blackpaint: [brickTex({ cols: ['#1d1e20', '#202123', '#1a1b1d'], mortar: '#151617' }), 1.8, 1.8],
     b_render: [renderTex(), 3, 3],
+    b_cream: [renderTex('#e4d9c0'), 3, 3],
+    b_buff: [brickTex({ cols: ['#cdb991', '#c4ae84', '#d6c49f', '#bba57c', '#d0be98'], mortar: '#bfb39b' }), 1.8, 1.8],
+    b_brown: [brickTex({ cols: ['#5e4434', '#6a4b39', '#54392c', '#735341', '#4c3428'], mortar: '#7d7368' }), 1.8, 1.8],
+    b_stone: [brickTex({ cols: ['#dcd6c8', '#d4cdbd', '#e2ddd0', '#cfc8b8'], mortar: '#bdb6a6', bw: 1.2, bh: 0.6 }), 3.6, 3.6],
+    b_concrete: [brickTex({ cols: ['#a5a39d', '#9c9a94', '#aeaca6'], mortar: '#7e7c77', bw: 1.8, bh: 0.9 }), 3.6, 3.6],
+    b_metal: [slatTex(null, '#6f7478', '#5a5f63', 12, true), 2.4, 2.4],
+    b_mural: [muralTex(), 12, 14],
+    b_tile: [brickTex({ cols: ['#e8e7e2', '#e2e1dc', '#eceae6'], mortar: '#bdbcb7', bw: 0.15, bh: 0.15, bond: 0 }), 1.8, 1.8],
     b_hoard: [hoardingTex(), 8, 4.6],
     b_fins: [finsTex(), 8, 9.4],
     b_checker: [checkerTex(), 0.32, 0.32],
@@ -294,6 +337,7 @@ export function makeDetail(ctx) {
   std('d_louvre', { map: slatTex(null, '#5a5d60', '#16171a', 14), roughness: 0.6, metalness: 0.2 });
   std('d_concrete', { map: concreteTex(), roughness: 0.95 });
   const atlas = atlasTex();
+  std('d_ads', { map: adsTex(), roughness: 0.5 });
   std('d_atlas', { map: atlas, roughness: 0.6 });
   std('d_tags', { map: atlas, alphaTest: 0.4, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   std('d_foliage', { map: foliageTex(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
@@ -375,12 +419,21 @@ export function makeDetail(ctx) {
       }
     }
     function bars(u0, u1, y0, y1, cols, rows, hex, dd, split) { // a steel window's frame and glazing bars
+      if (spec.lite) return barsFlat(u0, u1, y0, y1, cols, rows, hex, dd, split);
       const t = 0.035, T = 0.06;
       boxF(u0, u1, y0, y0 + T, dd - 0.04, dd, hex); boxF(u0, u1, y1 - T, y1, dd - 0.04, dd, hex);
       boxF(u0, u0 + T, y0, y1, dd - 0.04, dd, hex); boxF(u1 - T, u1, y0, y1, dd - 0.04, dd, hex);
       for (let c = 1; c < cols; c++) { const u = u0 + (u1 - u0) * c / cols; boxF(u - t / 2, u + t / 2, y0, y1, dd - 0.03, dd, hex); }
       if (split) { const yy = y0 + (y1 - y0) * split; boxF(u0, u1, yy - T / 2, yy + T / 2, dd - 0.04, dd, hex); }
       else for (let r2 = 1; r2 < rows; r2++) { const yy = y0 + (y1 - y0) * r2 / rows; boxF(u0, u1, yy - t / 2, yy + t / 2, dd - 0.03, dd, hex); }
+    }
+    function barsFlat(u0, u1, y0, y1, cols, rows, hex, dd, split) { // (the same, as flat strips: cheaper, for the wider area)
+      const qq = q('d_frame'), c = col(hex), t = 0.045, T = 0.07; const p = (u, y) => [...P(u, y, dd), 0, 0];
+      const strip = (a, b, ya, yb) => qq.quad(p(a, ya), p(b, ya), p(b, yb), p(a, yb), c);
+      strip(u0, u1, y0, y0 + T); strip(u0, u1, y1 - T, y1); strip(u0, u0 + T, y0, y1); strip(u1 - T, u1, y0, y1);
+      for (let k2 = 1; k2 < cols; k2++) { const u = u0 + (u1 - u0) * k2 / cols; strip(u - t / 2, u + t / 2, y0, y1); }
+      if (split) { const yy = y0 + (y1 - y0) * split; strip(u0, u1, yy - T / 2, yy + T / 2); }
+      else for (let r2 = 1; r2 < rows; r2++) { const yy = y0 + (y1 - y0) * r2 / rows; strip(u0, u1, yy - t / 2, yy + t / 2); }
     }
     function glass(u0, u1, y0, y1, dd, n, shop) {
       const qq = q(shop ? 'd_shopglass' : 'd_glass', seedN), fl = Math.floor(y0 / 3);
@@ -429,6 +482,21 @@ export function makeDetail(ctx) {
           quadN(qq, s > 0 ? pts : [pts[1], pts[0], pts[3], pts[2]].map((v, j) => [v[0], v[1], v[2], pts[j][3], pts[j][4]]), s > 0 ? R : R.map((v) => -v));
         }
         if (cell === 'round') { const c = P(e.u, yc, 0.25 + w / 2); addDisc(c, R, w / 2); }
+      } else if (e.k === 'billboard') { // a big poster panel up on legs, out from the face
+        const [a, b2, c2, d2] = ADS[e.ad % ADS.length], aq = q('d_ads'), dd = e.out ?? 0.4;
+        const p = (u, y, U2, V2) => [...P(u, y, dd), U2, V2];
+        quadN(aq, [p(e.u0, e.y0, a, b2), p(e.u1, e.y0, c2, b2), p(e.u1, e.y1, c2, d2), p(e.u0, e.y1, a, d2)], N);
+        boxF(e.u0 - 0.15, e.u1 + 0.15, e.y0 - 0.25, e.y0, dd - 0.3, dd + 0.05, '#e9e7e1'); boxF(e.u0 - 0.15, e.u1 + 0.15, e.y1, e.y1 + 0.15, dd - 0.3, dd + 0.02, '#2a2b2d');
+        for (const u of [e.u0 + 0.6, (e.u0 + e.u1) / 2, e.u1 - 0.6]) boxF(u - 0.15, u + 0.15, 0, e.y0, dd - 0.5, dd - 0.2, '#3a3c3e');
+        for (const u of [e.u0 + 1.0, (e.u0 + e.u1) / 2, e.u1 - 1.0]) { boxF(u - 0.05, u + 0.05, e.y1 + 0.15, e.y1 + 0.3, dd - 0.1, dd + 0.9, '#2a2b2d'); }
+      } else if (e.k === 'awning') { // a striped canvas awning over a shopfront
+        const n = Math.max(2, Math.round((e.u1 - e.u0) / 0.35)), out = e.out ?? 1.3, drop = 0.55;
+        for (let i = 0; i < n; i++) {
+          const a = e.u0 + (e.u1 - e.u0) * i / n, b2 = e.u0 + (e.u1 - e.u0) * (i + 1) / n, c = col(i % 2 ? '#f1efe8' : '#151515'), qq = q('d_frame');
+          const p = (u, y, dd) => [...P(u, y, dd), 0, 0];
+          quadN(qq, [p(a, e.y, 0.02), p(b2, e.y, 0.02), p(b2, e.y - drop, out), p(a, e.y - drop, out)], [N[0], 0.8, N[2]], c);
+          quadN(qq, [p(a, e.y - drop - 0.25, out), p(b2, e.y - drop - 0.25, out), p(b2, e.y - drop, out), p(a, e.y - drop, out)], N, c);
+        }
       } else if (e.k === 'roofrail') { // the safety rails round the roof
         const qq = q('railing'), y0 = H, y1 = H + 1.1, d0 = -0.35; const p = (u, y, U2, V2) => [...P(u, y, d0), U2, V2];
         quadN(qq, [p(e.u0, y0, 0, 0), p(e.u1, y0, (e.u1 - e.u0) * k / 0.8, 0), p(e.u1, y1, (e.u1 - e.u0) * k / 0.8, 1), p(e.u0, y1, 0, 1)], N);
