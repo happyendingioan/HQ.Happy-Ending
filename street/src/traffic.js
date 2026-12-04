@@ -67,6 +67,15 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     const lane = { pts, cum, len: cum[cum.length - 1], from, to, edge: ei, vmax: e.w > 9 ? 9.5 : e.w > 6.5 ? 7.5 : 5.5 };
     lanes.push(lane); out[from].push(lane);
   }
+  // junctions: lanes stop at the edge of the crossing (half the widest road there, plus a bit), not in its middle
+  // (a sharp bend, where the two lanes' ends cross, counts as a small junction)
+  const sharp = T.nodes.map((_, i) => {
+    if (out[i].length !== 2) return false;
+    const [a, b] = out[i].map((l) => Math.atan2(l.pts[1][0] - l.pts[0][0], l.pts[1][1] - l.pts[0][1]));
+    return Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 2.3;
+  });
+  const jr = T.nodes.map((_, i) => out[i].length >= 3 ? Math.max(...out[i].map((l) => T.edges[l.edge].w)) / 2 + 1.2 : sharp[i] ? 2.6 : 0);
+  for (const l of lanes) { l.b = Math.min(jr[l.from], l.len * 0.4); l.e = Math.max(l.b + 0.5, l.len - Math.min(jr[l.to], l.len * 0.4)); }
   const at = (lane, s) => { // position and direction along a lane
     s = Math.max(0, Math.min(lane.len, s)); let i = 1; while (i < lane.cum.length - 1 && lane.cum[i] < s) i++;
     const a = lane.pts[i - 1], b = lane.pts[i], t = (s - lane.cum[i - 1]) / ((lane.cum[i] - lane.cum[i - 1]) || 1);
@@ -95,7 +104,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
   const pool = VEHICLES.flatMap(([n, t, w]) => Array(w).fill([n, t]));
   const cars = [];
   const weight = (l) => l.len * (l.vmax > 9 ? 2.2 : l.vmax > 7 ? 1.3 : 0.6), total = lanes.reduce((a, l) => a + weight(l), 0);
-  const randomLane = () => { let r = Math.random() * total; for (const l of lanes) { const w = weight(l); if (r < w) return [l, (r / w) * l.len]; r -= w; } return [lanes[0], 0]; };
+  const randomLane = () => { let r = Math.random() * total; for (const l of lanes) { const w = weight(l); if (r < w) return [l, l.b + (r / w) * (l.e - l.b)]; r -= w; } return [lanes[0], lanes[0].b]; };
   for (let i = 0; i < count; i++) {
     const [n, type] = pool[Math.floor(Math.random() * pool.length)], k = kit[n]; if (!k) continue;
     const root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Mesh(k.body.geometry, k.body.material);
@@ -109,10 +118,55 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
       const t = new THREE.Mesh(lightGeo, tail); t.position.set(sx * wid * 0.35, hgt * 0.45, bb.min.z - 0.02); t.rotation.y = Math.PI; lights.add(t);
     }
     tilt.add(lights); lights.visible = false;
-    const [lane, s] = randomLane();
-    const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane, s: Math.min(s, lane.len - 1), v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
+    let [lane, s] = randomLane();
+    for (let k = 0; k < 30; k++) { const [x, z] = at(lane, s); if (!cars.some((o) => { const [ox, oz] = at(o.lane, o.s); return Math.hypot(ox - x, oz - z) < 10; })) break; [lane, s] = randomLane(); }
+    const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane, s, v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
     initBody(c, SPEC[type], { wheels: k.wheels });
     cars.push(c); scene.add(root);
+  }
+  const conflictsAt = new Set(T.nodes.map((_, i) => i).filter((i) => out[i].length >= 3 || sharp[i])); // junctions and sharp bends
+  function makeConn(lane, next) {
+    const p0 = at(lane, lane.e), p2 = at(next, next.b), n = T.nodes[lane.to];
+    const len = Math.hypot(n[0] - p0[0], n[1] - p0[1]) + Math.hypot(p2[0] - n[0], p2[1] - n[1]), pts = [];
+    for (let i = 0; i <= 12; i++) { const t = i / 12, u = 1 - t; pts.push([u * u * p0[0] + 2 * u * t * n[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * n[1] + t * t * p2[1]]); }
+    return { p0, p1: n, p2, t: 0, len: Math.max(0.5, len), next, node: lane.to, pts };
+  }
+  // may this car go into the junction now? Not while anyone already in it is on a path that crosses ours, or any
+  // car (waiting, stopped, knocked sideways) is sitting in our way
+  function clearToGo(c, conn) {
+    // don't block the box: there must be room for the whole car where we come out, and no one else already turning into it
+    const nx0 = conn.next;
+    for (const o of cars) {
+      if (o === c || o.mode !== 'lane') continue;
+      if (!o.conn && o.lane === nx0 && o.s < nx0.b + (o.len + c.len) / 2 + 1.2) return false;
+      if (o.conn && o.conn.next === nx0) return false;
+    }
+    if (!conflictsAt.has(conn.node)) return true;
+    const [nx, nz] = conn.p1;
+    for (const o of cars) {
+      if (o === c || Math.abs(o.x - nx) > 26 || Math.abs(o.z - nz) > 26) continue;
+      if (o.mode === 'lane' && o.conn && o.conn.node === conn.node) {
+        const from = Math.floor(o.conn.t * 12);
+        for (let i = from; i < o.conn.pts.length; i++) for (const q of conn.pts) if (Math.hypot(o.conn.pts[i][0] - q[0], o.conn.pts[i][1] - q[1]) < 3.2) return false;
+        continue;
+      }
+      if (o.mode === 'lane' && o.lane === c.lane) continue; // (the car in front: we just follow it)
+      const ox = Math.sin(o.h) * o.len * 0.42, oz = Math.cos(o.h) * o.len * 0.42, r = (o.wid + c.wid) / 2 + 0.25;
+      for (const k of [0, 1, -1]) for (const q of conn.pts.slice(1)) if (Math.hypot(o.x + ox * k - q[0], o.z + oz * k - q[1]) < r) return false;
+    }
+    return true;
+  }
+  // do two cars' boxes overlap? (separating axes)
+  function overlap(a, b) {
+    const A = [Math.sin(a.h), Math.cos(a.h)], B = [Math.sin(b.h), Math.cos(b.h)], dx = b.x - a.x, dz = b.z - a.z;
+    const ha = [a.len / 2 - 0.1, a.wid / 2 - 0.05], hb = [b.len / 2 - 0.1, b.wid / 2 - 0.05];
+    const axA = [[A[0], A[1]], [A[1], -A[0]]], axB = [[B[0], B[1]], [B[1], -B[0]]];
+    for (const [ux, uz] of [...axA, ...axB]) {
+      const ra = ha[0] * Math.abs(axA[0][0] * ux + axA[0][1] * uz) + ha[1] * Math.abs(axA[1][0] * ux + axA[1][1] * uz);
+      const rb = hb[0] * Math.abs(axB[0][0] * ux + axB[0][1] * uz) + hb[1] * Math.abs(axB[1][0] * ux + axB[1][1] * uz);
+      if (Math.abs(dx * ux + dz * uz) > ra + rb) return false;
+    }
+    return true;
   }
   const place = (c) => {
     let x, z, h;
@@ -132,7 +186,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     c.vx = Math.sin(c.h) * c.v; c.vz = Math.cos(c.h) * c.v; c.w = c.lw || 0;
   }
   function rejoin(c, near) {
-    c.mode = 'lane'; c.state = null; c.lane = near.lane; c.s = near.s; c.conn = null; c.v = Math.max(0, c.u); c.stuck = 0; c.ghost = 0;
+    c.mode = 'lane'; c.state = null; c.lane = near.lane; c.s = Math.max(near.lane.b, Math.min(near.lane.e - 0.1, near.s)); c.conn = null; c.v = Math.max(0, c.u); c.stuck = 0; c.ghost = 0;
   }
   function respawn(c, player) {
     undent(c);
@@ -140,7 +194,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
       const [lane, s] = randomLane(), [x, z] = at(lane, s);
       if (player && Math.hypot(x - player.x, z - player.z) < 70) continue;
       if (cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 8)) continue;
-      Object.assign(c, { mode: 'lane', state: null, lane, s, conn: null, v: 0, vx: 0, vz: 0, w: 0, stuck: 0, ghost: 0 }); place(c); c.y = env.ground(c.x, c.z);
+      Object.assign(c, { mode: 'lane', state: null, lane, s, conn: null, v: 0, vx: 0, vz: 0, w: 0, stuck: 0, ghost: 0, held: 0, plan: null, backing: 0, mutual: 0 }); place(c); c.y = env.ground(c.x, c.z);
       return;
     }
   }
@@ -163,7 +217,11 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     if (c.t > 25 || c.hp <= 0) { c.state = 'wreck'; return { thr: 0, steer: 0, brake: 1 }; }
     if (!c.near || (c.t % 0.5) < dt) c.near = nearestLane(c.x, c.z, c.h);
     const near = c.near; if (!near) { c.state = 'wreck'; return { thr: 0, steer: 0, brake: 1 }; }
-    if (near.d < 1.1 && near.turn < 0.35) { rejoin(c, near); return null; }
+    if (near.d < 1.1 && near.turn < 0.35) {
+      const [jx, jz] = at(near.lane, near.s);
+      if (!cars.some((o) => o !== c && o.mode === 'lane' && Math.hypot(o.x - jx, o.z - jz) < 7)) { rejoin(c, near); return null; }
+      return { thr: 0, steer: 0, brake: 1 }; // (let the traffic by first)
+    }
     const [tx, tz] = at(near.lane, near.s + 7), diff = wrap(Math.atan2(tx - c.x, tz - c.z) - c.h);
     if (c.rev > 0) { c.rev -= dt; return { thr: -0.6, steer: Math.max(-1, Math.min(1, diff * 2.5)) }; }
     if (Math.abs(diff) > 2.2 && near.d < 6) { c.rev = 1.4; }
@@ -180,7 +238,15 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     else if (hit.slide > 3 && isPlayer) env.sound?.scrape(hit.slide / 10);
     if (isPlayer) shake = Math.max(shake, Math.min(0.5, hit.dv * 0.04));
   }
-  let shake = 0;
+  let shake = 0; const stats = { respawned: 0 };
+  // could you see this car? (near you, or in front of the camera)
+  const frus = new THREE.Frustum(), pm = new THREE.Matrix4(), pt = new THREE.Vector3();
+  function seen(c, player) {
+    if (player && Math.hypot(c.x - player.x, c.z - player.z) < 12) return true;
+    const cam = env.camera; if (!cam) return false;
+    cam.updateMatrixWorld(); pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frus.setFromProjectionMatrix(pm);
+    return frus.containsPoint(pt.set(c.x, (c.y || 0) + 0.8, c.z)) && cam.position.distanceTo(pt) < 160;
+  }
   const lastMark = new Map();
 
   function update(dt, player, crowd, ctl) {
@@ -195,16 +261,41 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
       // what's ahead: other cars, you, people crossing
       let gap = 99, by = null;
       const look = (x, z, r, car) => { const dx = x - c.x, dz = z - c.z, ah = dx * fx0 + dz * fz0; if (ah <= 0 || ah > 18) return; const side = Math.abs(dx * fz0 - dz * fx0); if (side < r) { const g = ah - c.len / 2 - (car ? car.len / 2 : 0.4); if (g < gap) { gap = g; by = car || 'person'; } } };
-      if (c.ghost <= 0) for (const o of cars) if (o !== c && Math.abs(o.x - c.x) < 20 && Math.abs(o.z - c.z) < 20) look(o.x, o.z, (o.wid + c.wid) / 2 + 0.2, o);
+      if (c.ghost <= 0) for (const o of cars) if (o !== c && Math.abs(o.x - c.x) < 22 && Math.abs(o.z - c.z) < 22) {
+        look(o.x, o.z, (o.wid + c.wid) / 2 + 0.2, o);
+        const ox = Math.sin(o.h) * o.len * 0.42, oz = Math.cos(o.h) * o.len * 0.42;
+        for (const k of [1, -1]) { const px = o.x + ox * k, pz = o.z + oz * k, dx = px - c.x, dz = pz - c.z, ah = dx * fx0 + dz * fz0;
+          if (ah > 0 && ah < 18 && Math.abs(dx * fz0 - dz * fx0) < c.wid / 2 + 0.55) { const g = ah - c.len / 2 - 0.3; if (g < gap) { gap = g; by = o; } } }
+      }
       if (player && !ctl?.car) look(player.x, player.z, c.wid / 2 + 0.6, null);
       if (crowd) for (const p of crowd) if (Math.abs(p.x - c.x) < 18 && Math.abs(p.z - c.z) < 18) look(p.x, p.z, c.wid / 2 + 0.5, null);
-      const toEnd = c.conn ? 99 : c.lane.len - c.s;
+      const toEnd = c.conn ? 99 : c.lane.e - c.s;
       let want = c.lane.vmax;
       if (toEnd < 14) want = Math.min(want, 3 + toEnd * 0.45);       // ease off into the junction
       if (gap < 12) want = Math.min(want, Math.max(0, (gap - 1.5) * 0.9));
+      let hold = false;
+      if (!c.conn && toEnd < 16) {
+        if (!c.plan || c.plan.lane !== c.lane) c.plan = { lane: c.lane, conn: makeConn(c.lane, pickNext(c.lane)) };
+        c.held = c.held || 0;
+        if (!clearToGo(c, c.plan.conn) && c.held < 20) { hold = true; want = Math.min(want, Math.max(0, (toEnd - 0.4) * 0.9)); }
+        // someone turning across the front of our stop line: stop short, so we're not in their way
+        if (conflictsAt.has(c.lane.to)) {
+          const [sx, sz, sh] = at(c.lane, c.lane.e), nx = sx + Math.sin(sh) * c.len / 2, nz = sz + Math.cos(sh) * c.len / 2;
+          for (const o of cars) {
+            if (o === c || o.mode !== 'lane' || !o.conn || o.conn.node !== c.lane.to) continue;
+            if (o.conn.pts.slice(Math.floor(o.conn.t * 12)).some(([px, pz]) => Math.hypot(px - nx, pz - nz) < o.wid / 2 + 1.1)) { hold = true; want = Math.min(want, Math.max(0, (toEnd - 2.6) * 0.9)); break; }
+          }
+        }
+      }
+      // two cars each waiting for the other: the one queueing backs up a little
+      const other = by && by !== 'person' && by.mode === 'lane' ? by : null;
+      if (other && other.why && other.why[1] === cars.indexOf(c) && c.v < 0.05 && !c.conn) c.mutual = (c.mutual || 0) + dt; else if (!c.backing) c.mutual = 0;
+      if (c.mutual > 2.5 && !c.backing && c.s > c.lane.b + 2) { c.backing = 2.4; c.mutual = 0; }
+      if (c.backing > 0) { want = 0; c.v = -1.3; }
       const v0 = c.v;
-      c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));     // brake hard, pull away gently
-      if (c.v < 0.05) {
+      if (!(c.backing > 0)) c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));     // brake hard, pull away gently
+      if (c.backing > 0) { c.backing -= 1.3 * dt; if (c.s <= c.lane.b + 0.2 || c.backing <= 0) { c.backing = 0; c.v = 0; } }
+      else if (c.v < 0.05) {
         c.v = 0;
         if (by && by !== 'person') {
           if (by.mode === 'lane') c.stuck += dt;                       // two cars nose to nose at a junction: one goes
@@ -212,16 +303,28 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
             if (by.mode === 'free' && by.state === 'wreck') c.stuck += dt * 0.4; }
         }
       } else c.stuck = 0;
-      if (c.stuck > 4) { c.ghost = 2; c.stuck = 0; }
+      // jammed nose to nose: quietly take one away if you can't see it; only as a last resort let it squeeze past
+      if ((c.stuck > 6 || c.held > 15) && !seen(c, player)) { respawn(c, player); stats.respawned++; continue; }
       c.ghost -= dt;
-      const d = c.v * dt, h0 = c.h;
-      if (c.conn) { c.conn.t += d / c.conn.len; if (c.conn.t >= 1) { c.lane = c.conn.next; c.s = 0; c.conn = null; } }
-      else { c.s += d; if (c.s >= c.lane.len) {
-        const next = pickNext(c.lane), p0 = at(c.lane, c.lane.len), p2 = at(next, 0), n = T.nodes[c.lane.to];
-        const len = Math.hypot(n[0] - p0[0], n[1] - p0[1]) + Math.hypot(p2[0] - n[0], p2[1] - n[1]);
-        c.conn = { p0, p1: n, p2, t: 0, len: Math.max(0.5, len), next };
+      c.why = hold ? ['hold', c.plan && c.plan.conn.node] : gap < 3 ? ['gap', by === 'person' ? 'p' : cars.indexOf(by)] : null;
+      const d = c.v * dt, h0 = c.h, was = { s: c.s, lane: c.lane, conn: c.conn, t: c.conn && c.conn.t, plan: c.plan, x: c.x, z: c.z, h: c.h };
+      if (c.conn) { c.conn.t += d / c.conn.len; if (c.conn.t >= 1) { c.lane = c.conn.next; c.s = c.lane.b; c.conn = null; } }
+      else { c.s += d; if (c.s >= c.lane.e) {
+        const conn = c.plan && c.plan.lane === c.lane ? c.plan.conn : makeConn(c.lane, pickNext(c.lane));
+        if (hold || (!clearToGo(c, conn) && c.held < 20)) { c.s = c.lane.e - 0.01; c.v = 0; c.held += dt; } // (wait your turn)
+        else { c.conn = { ...conn, t: 0 }; c.plan = null; c.held = 0; }
       } }
+      if (hold && c.v < 0.1) c.held += dt;
       place(c);
+      // the hard rule: never drive into another car's space (if we're already overlapping, we may move away)
+      if (d !== 0 && c.ghost <= 0) for (const o of cars) {
+        if (o === c || Math.abs(o.x - c.x) > 7 || Math.abs(o.z - c.z) > 7 || !overlap(c, o)) continue;
+        const nx = c.x, nz = c.z, nh = c.h; Object.assign(c, { x: was.x, z: was.z, h: was.h });
+        const before = overlap(c, o); Object.assign(c, { x: nx, z: nz, h: nh });
+        if (before && Math.hypot(nx - o.x, nz - o.z) > Math.hypot(was.x - o.x, was.z - o.z)) continue;
+        c.s = was.s; c.lane = was.lane; c.conn = was.conn; if (was.conn) was.conn.t = was.t; c.plan = was.plan; place(c);
+        c.v = 0; c.backing = 0; c.why = ['hard', cars.indexOf(o)]; if (o.mode === 'lane') c.stuck += dt; break;
+      }
       c.lw = dt > 0 ? wrap(c.h - h0) / dt : 0;
       c.vx = Math.sin(c.h) * c.v; c.vz = Math.cos(c.h) * c.v; c.w = c.lw; c.u = c.v;
       c.ax += ((c.v - v0) / Math.max(dt, 1e-3) - c.ax) * Math.min(1, dt * 6); c.ay += (c.v * c.lw - c.ay) * Math.min(1, dt * 6);
@@ -303,5 +406,5 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     }
     return false;
   }
-  return { cars, update, hits, loosen, get shake() { return shake; } };
+  return { cars, update, hits, loosen, stats, get shake() { return shake; } };
 }
