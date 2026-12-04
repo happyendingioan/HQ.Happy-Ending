@@ -139,13 +139,29 @@ const kits = await peopleP;
 const own = await ownP;
 let pick = own ? -1 : 1; try { const v = localStorage.getItem('shoreditch.char'); if (v !== null && +v >= (own ? -1 : 0) && +v < kits.length) pick = +v; } catch {}
 let me = makeMe(); scene.add(me.root);
+function restPose(root) { const m = new Map(); root.traverse((o) => { if (o.isBone) m.set(o, o.quaternion.clone()); }); return m; }
 function makeMe() {
   if (pick < 0 && own) {
     const ch = own.make();
-    return { root: ch.root, update: (sp, dt) => own.C.animate(ch, { sitting: false, talking: false, walking: sp > 0.35, walkSpeed: Math.max(0.6, sp), pointing: false, yaw: 0, nod: 0 }, dt) };
+    return { root: ch.root, rest: restPose(ch.root), update: (sp, dt) => own.C.animate(ch, { sitting: false, talking: false, walking: sp > 0.35, walkSpeed: Math.max(0.6, sp > 3 ? 2.5 : sp), pointing: false, yaw: 0, nod: 0 }, dt) };
   }
   const ch = makePerson(kits[pick]);
-  return { root: ch.root, update: (sp, dt) => animatePerson(ch, sp, dt) };
+  return { root: ch.root, rest: restPose(ch.root), update: (sp, dt) => animatePerson(ch, sp > 3 ? 2.35 : sp, dt) };
+}
+// running: a toggle (R, or the Run button) as well as holding Shift; the walk cycle is turned into a run by
+// lengthening every swing of the legs and arms from the standing pose, bending the elbows and leaning in
+let runLock = false;
+function toggleRun() { runLock = !runLock; $('#bRun').classList.toggle('on', runLock); toast(runLock ? 'Running' : 'Walking'); }
+function runPose(m, on, dt) {
+  m.run = THREE.MathUtils.lerp(m.run || 0, on, Math.min(1, dt * 6));
+  if (!m.rig) {
+    const want = { LeftUpLeg: 1.75, RightUpLeg: 1.75, LeftLeg: 1.9, RightLeg: 1.9, LeftArm: 1.6, RightArm: 1.6, LeftForeArm: 1.4, RightForeArm: 1.4 }, rig = [];
+    m.root.traverse((o) => { if (!o.isBone) return; const n = o.name.replace(/^mixamorig:?/, ''); if (want[n]) rig.push({ b: o, k: want[n], rest: m.rest?.get(o) }); if (n === 'Spine') m.spine = o; });
+    m.rig = rig;
+  }
+  if (m.run < 0.01) return;
+  for (const r of m.rig) if (r.rest) { const q = r.rest.clone().slerp(r.b.quaternion, 1 + (r.k - 1) * m.run); r.b.quaternion.copy(q); }
+  if (m.spine) m.spine.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22 * m.run));
 }
 function changeCharacter() {
   pick = pick + 1 >= kits.length ? (own ? -1 : 0) : pick + 1; try { localStorage.setItem('shoreditch.char', pick); } catch {}
@@ -242,6 +258,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyH') goHome();
   if (e.code === 'KeyE' && nearDoor) goInside();
   if (e.code === 'KeyC') changeCharacter();
+  if (e.code === 'KeyR') toggleRun();
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -282,7 +299,8 @@ function spawnSpot() {
   }
   return best || { x: HOME.x, z: HOME.z, yaw: 0 };
 }
-function goHome(quiet) { const s = spawnSpot(); Object.assign(P, { x: s.x, z: s.z, y: floorAt(s.x, s.z, 0), vy: 0, heading: s.yaw + Math.PI }); Object.assign(C, { yaw: s.yaw, pitch: 0.2 }); if (!quiet) toast('Back at the office'); }
+const SPAWN = { x: -19.9, z: -14.1, yaw: 0 }; // New Inn Yard, by the studios' door and the street sign, looking at them
+function goHome(quiet) { const s = blocked(SPAWN.x, SPAWN.z, PAVE) ? spawnSpot() : SPAWN; Object.assign(P, { x: s.x, z: s.z, y: floorAt(s.x, s.z, 0), vy: 0, heading: s.yaw + Math.PI }); Object.assign(C, { yaw: s.yaw, pitch: 0.2 }); if (!quiet) toast('Back on New Inn Yard'); }
 function syncButtons() { $('#bAerial').classList.toggle('on', C.mode === 'aerial'); $('#bFirst').classList.toggle('on', C.mode === 'first'); }
 const BACK = document.documentElement.dataset.back || '';
 let nearDoor = false;
@@ -314,7 +332,7 @@ $('#bChar').onclick = changeCharacter;
 $('#bRetro').onclick = () => { $('#bRetro').classList.toggle('on', POST.toggle()); };
 $('#bSound').onclick = () => { $('#bSound').classList.toggle('on', AUDIO.toggle()); };
 $('#bRetro').classList.toggle('on', POST.on); $('#bSound').classList.toggle('on', AUDIO.on); $('#bCrowd').onclick = toggleCrowd;
-$('#bAerial').onclick = toggleAerial; $('#bFirst').onclick = toggleFirst; $('#bHome').onclick = goHome;
+$('#bAerial').onclick = toggleAerial; $('#bFirst').onclick = toggleFirst; $('#bHome').onclick = goHome; $('#bRun').onclick = (e) => { toggleRun(); e.currentTarget.blur(); };
 $('#bHelp').onclick = () => $('#help').classList.toggle('hide');
 
 // touch: left half joystick, right half look, jump button
@@ -395,8 +413,8 @@ function step(dt) {
   let ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + stick.x;
   let iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + stick.y;
   const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || (touch && il > 0.92);
-  const top = C.mode === 'aerial' ? 12 : run ? 4.4 : 1.9;
+  const run = runLock !== (keys.has('ShiftLeft') || keys.has('ShiftRight')) || (touch && il > 0.92);
+  const top = C.mode === 'aerial' ? 12 : run ? 5.4 : 1.9;
   const s = Math.sin(C.yaw), c = Math.cos(C.yaw);
   const vx = (ix * c + iz * s) * top, vz = (-ix * s + iz * c) * top;
   const moving = il > 0.05;
@@ -417,6 +435,7 @@ function step(dt) {
   else if (P.y - floor > 0.05) P.grounded = false;
   // animate
   me.update(P.grounded ? sp : 0, dt);
+  runPose(me, P.grounded && sp > 3 ? 1 : 0, dt);
   me.root.position.set(P.x, P.y, P.z);
   me.root.rotation.y = P.heading;
   me.root.visible = C.mode !== 'first';
