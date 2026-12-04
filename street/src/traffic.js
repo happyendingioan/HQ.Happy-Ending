@@ -1,26 +1,47 @@
-// Traffic and trees from the PSX packs (vehicles: car in three colours, pickup, van, truck; trees and bushes).
-// Cars drive the road network detail_build.py writes into scene.json (S.traffic): every road piece has a lane each
-// way, kept to the left. At the end of a piece they pick another road out of the junction (no U-turns unless it's a
-// dead end) and curve across to it. They slow for junctions and for whatever's in front of them, you included.
+// Traffic and trees. The cars are GGBot's PSX Style Cars (estate, saloon, hatchback and van, in their colours), each
+// with its four wheels as separate pieces so they turn and steer. They drive the road network detail_build.py writes
+// into scene.json (S.traffic): a lane each way along every road piece, kept to the left, curving across junctions,
+// slowing for whatever's in front of them. Any car you hit comes loose from its lane and becomes a real physical car
+// (carphys.js); its driver brakes, honks, waits, then steers back to the road and carries on, unless it's too wrecked
+// or stuck, in which case it's quietly towed away once you're out of sight.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SPEC, initBody, stepCar, worldContacts, carContact, dent, undent, poseCar, makeFX } from './carphys.js';
 
-const VEHICLES = [['car_red', 1.07, 3], ['car_blue', 1.07, 3], ['car_yellow', 1.07, 2], ['van', 0.84, 2], ['pickup', 0.84, 1], ['truck', 0.83, 1]];
+// [model, type, how common]. The colours in the reference picture are the common ones
+const VEHICLES = [
+  ['estate_red', 'estate', 2], ['estate_green', 'estate', 2], ['estate_blue', 'estate', 1], ['estate_grey', 'estate', 1],
+  ['saloon_blue', 'saloon', 2], ['saloon_black', 'saloon', 2], ['saloon_red', 'saloon', 1],
+  ['hatch_yellow', 'hatch', 2], ['hatch_green', 'hatch', 2], ['hatch_red', 'hatch', 1],
+  ['van_blue', 'van', 2], ['van_beige', 'van', 2], ['van_grey', 'van', 1], ['van_silver', 'van', 1],
+];
 const TREES = ['tree19', 'tree20', 'tree21', 'tree22', 'tree23', 'tree24', 'tree25', 'tree26', 'tree17', 'tree18', 'tree27', 'tree19', 'tree22', 'tree29', 'tree31', 'tree34'];
 
-async function loadSet(base, dir, names, prep) {
+function fixMat(m, prep) { if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.minFilter = THREE.NearestFilter; m.map.colorSpace = THREE.SRGBColorSpace; } m.roughness = 0.75; m.metalness = 0; if (prep) prep(m); }
+async function loadTreeSet(base, names, prep) {
   const L = new GLTFLoader(), out = {};
   await Promise.all([...new Set(names)].map(async (n) => {
-    const g = await L.loadAsync(`${base}${dir}/${n}.glb`); let mesh = null; g.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+    const g = await L.loadAsync(`${base}trees/${n}.glb`); let mesh = null; g.scene.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
     const m = mesh.material; if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.colorSpace = THREE.SRGBColorSpace; }
-    if (prep) prep(m);
-    out[n] = mesh;
+    if (prep) prep(m); out[n] = mesh;
+  }));
+  return out;
+}
+async function loadCars(base, prep) {
+  const L = new GLTFLoader(), out = {};
+  await Promise.all(VEHICLES.map(async ([n]) => {
+    const g = await L.loadAsync(`${base}vehicles/${n}.glb`); g.scene.updateMatrixWorld(true);
+    let body = null; const wheels = [];
+    // (the pack's material comes through as glass, transmission 1, which renders dark: use a plain one)
+    const mats = new Map(), plain = (m) => { if (!mats.has(m)) { const n = new THREE.MeshStandardMaterial({ map: m.map, roughness: 0.75, metalness: 0 }); fixMat(n, prep); mats.set(m, n); } return mats.get(m); };
+    g.scene.traverse((o) => { if (!o.isMesh) return; o.material = plain(o.material); if (o.name.startsWith('wheel')) wheels.push(o); else body = o; });
+    out[n] = { body, wheels: wheels.map((w) => { w.geometry.computeBoundingBox(); const bb = w.geometry.boundingBox; return { geo: w.geometry, mat: w.material, x: w.position.x, y: w.position.y, z: w.position.z, r: (bb.max.y - bb.min.y) / 2, front: w.position.z > 0 }; }) };
   }));
   return out;
 }
 
 // ------------------------------------------------------------------ trees: the street trees from the map, as real trees
-export async function loadTrees(base, prep) { return loadSet(base, 'trees', TREES, (m) => { m.alphaTest = 0.5; m.side = THREE.DoubleSide; m.roughness = 0.9; prep && prep(m); }); }
+export async function loadTrees(base, prep) { return loadTreeSet(base, TREES, (m) => { m.alphaTest = 0.5; m.side = THREE.DoubleSide; m.roughness = 0.9; prep && prep(m); }); }
 export function placeTrees(scene, S, kit, PAVE) {
   const g = new THREE.Group(); g.name = 'Trees';
   for (const p of S.props) {
@@ -34,9 +55,11 @@ export function placeTrees(scene, S, kit, PAVE) {
 }
 
 // ------------------------------------------------------------------ traffic
-export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
+// env: solid(x, z, floor) for walls, ground(x, z) for the height underfoot, grip() for wet roads, sound (carsound.js)
+export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env }) {
   const T = S.traffic; if (!T || !T.edges.length) return null;
-  const kit = await loadSet(base, 'vehicles', VEHICLES.map((v) => v[0]), prep);
+  const kit = await loadCars(base, prep);
+  const fx = makeFX(scene, env.ground);
   // lanes: one each way along every road piece
   const lanes = [], out = T.nodes.map(() => []);
   for (const [ei, e] of T.edges.entries()) for (const [pts, from, to] of [[e.f, e.a, e.b], [e.r, e.b, e.a]]) {
@@ -53,26 +76,43 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
     const opts = out[lane.to].filter((l) => l.edge !== lane.edge && l.len > 3);
     return opts.length ? opts[Math.floor(Math.random() * opts.length)] : out[lane.to].find((l) => l.edge === lane.edge) || lane;
   };
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  // the nearest lane going roughly the way you're facing
+  function nearestLane(x, z, h) {
+    let best = null;
+    for (const lane of lanes) for (let i = 1; i < lane.pts.length; i++) {
+      const [ax, az] = lane.pts[i - 1], [bx, bz] = lane.pts[i], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+      if (d > 25) continue;
+      const turn = Math.abs(wrap(Math.atan2(dx, dz) - h)), score = d + turn * 4;
+      if (!best || score < best.score) best = { lane, s: lane.cum[i - 1] + Math.sqrt(L2) * t, d, turn, score };
+    }
+    return best;
+  }
   // headlights and tail lights, on after dark
   const head = new THREE.MeshBasicMaterial({ color: 0xfff1c8, toneMapped: false }), tail = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
-  const lightGeo = new THREE.PlaneGeometry(0.28, 0.16);
-  const pool = VEHICLES.flatMap(([n, s, w]) => Array(w).fill([n, s]));
+  const lightGeo = new THREE.PlaneGeometry(0.26, 0.14);
+  const pool = VEHICLES.flatMap(([n, t, w]) => Array(w).fill([n, t]));
   const cars = [];
   const weight = (l) => l.len * (l.vmax > 9 ? 2.2 : l.vmax > 7 ? 1.3 : 0.6), total = lanes.reduce((a, l) => a + weight(l), 0);
+  const randomLane = () => { let r = Math.random() * total; for (const l of lanes) { const w = weight(l); if (r < w) return [l, (r / w) * l.len]; r -= w; } return [lanes[0], 0]; };
   for (let i = 0; i < count; i++) {
-    const [n, sc] = pool[Math.floor(Math.random() * pool.length)], m = kit[n]; if (!m) continue;
-    const root = new THREE.Group(), body = new THREE.Mesh(m.geometry, m.material); body.scale.setScalar(sc); body.rotation.y = Math.PI; body.castShadow = true; body.receiveShadow = true; root.add(body); // (the pack's models face -z)
-    const bb = new THREE.Box3().setFromObject(body), len = bb.max.z - bb.min.z, wid = bb.max.x - bb.min.x, hgt = bb.max.y - bb.min.y;
+    const [n, type] = pool[Math.floor(Math.random() * pool.length)], k = kit[n]; if (!k) continue;
+    const root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Mesh(k.body.geometry, k.body.material);
+    body.castShadow = true; body.receiveShadow = true; tilt.add(body); root.add(tilt);
+    const wheels = k.wheels.map((w) => { const m = new THREE.Mesh(w.geo, w.mat); m.position.set(w.x, w.y, w.z); m.userData.front = w.front; m.castShadow = true; root.add(m); return m; });
+    const bb = new THREE.Box3().setFromObject(body), len = bb.max.z - bb.min.z, track = Math.max(...k.wheels.map((w) => Math.abs(w.x))) * 2;
+    const wid = Math.min(bb.max.x - bb.min.x, track + 0.4), hgt = bb.max.y - bb.min.y;
     const lights = new THREE.Group();
     for (const sx of [-1, 1]) {
-      const h = new THREE.Mesh(lightGeo, head); h.position.set(sx * wid * 0.32, hgt * 0.38, bb.max.z + 0.02); lights.add(h);
-      const t = new THREE.Mesh(lightGeo, tail); t.position.set(sx * wid * 0.34, hgt * 0.42, bb.min.z - 0.02); t.rotation.y = Math.PI; lights.add(t);
+      const h = new THREE.Mesh(lightGeo, head); h.position.set(sx * wid * 0.33, hgt * 0.4, bb.max.z + 0.02); lights.add(h);
+      const t = new THREE.Mesh(lightGeo, tail); t.position.set(sx * wid * 0.35, hgt * 0.45, bb.min.z - 0.02); t.rotation.y = Math.PI; lights.add(t);
     }
-    root.add(lights); lights.visible = false;
-    // spread them out by road length
-    let r = Math.random() * total, lane = lanes[0]; for (const l of lanes) { const w = weight(l); if (r < w) { lane = l; r = r / w * l.len; break; } r -= w; }
-    cars.push({ root, lights, lane, s: Math.min(r, lane.len - 1), v: 0, len, wid, conn: null, stuck: 0, ghost: 0, x: 0, z: 0, h: 0 });
-    scene.add(root);
+    tilt.add(lights); lights.visible = false;
+    const [lane, s] = randomLane();
+    const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane, s: Math.min(s, lane.len - 1), v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
+    initBody(c, SPEC[type], { wheels: k.wheels });
+    cars.push(c); scene.add(root);
   }
   const place = (c) => {
     let x, z, h;
@@ -81,31 +121,100 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
       x = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0]; z = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1];
       const dx = 2 * u * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]), dz = 2 * u * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]); h = Math.atan2(dx, dz);
     } else [x, z, h] = at(c.lane, c.s);
-    c.x = x; c.z = z; c.h = h; c.root.position.set(x, 0.02, z); c.root.rotation.y = h;
+    c.x = x; c.z = z; c.h = h;
   };
-  cars.forEach(place);
+  cars.forEach((c) => { place(c); c.y = env.ground(c.x, c.z); });
 
-  function update(dt, player, crowd) {
+  // ---- coming loose: hit a car in its lane and it becomes a physical car
+  function loosen(c) {
+    if (c.mode !== 'lane') return;
+    c.mode = 'free'; c.state = 'knocked'; c.t = 0; c.conn = null;
+    c.vx = Math.sin(c.h) * c.v; c.vz = Math.cos(c.h) * c.v; c.w = c.lw || 0;
+  }
+  function rejoin(c, near) {
+    c.mode = 'lane'; c.state = null; c.lane = near.lane; c.s = near.s; c.conn = null; c.v = Math.max(0, c.u); c.stuck = 0; c.ghost = 0;
+  }
+  function respawn(c, player) {
+    undent(c);
+    for (let k = 0; k < 20; k++) {
+      const [lane, s] = randomLane(), [x, z] = at(lane, s);
+      if (player && Math.hypot(x - player.x, z - player.z) < 70) continue;
+      if (cars.some((o) => o !== c && Math.hypot(o.x - x, o.z - z) < 8)) continue;
+      Object.assign(c, { mode: 'lane', state: null, lane, s, conn: null, v: 0, vx: 0, vz: 0, w: 0, stuck: 0, ghost: 0 }); place(c); c.y = env.ground(c.x, c.z);
+      return;
+    }
+  }
+  // ---- the driver of a car that's been knocked out of its lane
+  function brain(c, dt, player) {
+    c.t += dt;
+    const speed = Math.hypot(c.vx, c.vz), far = player ? Math.hypot(c.x - player.x, c.z - player.z) : 99;
+    if (c.state === 'parked') return { thr: 0, steer: 0, hand: true };             // (where you left it)
+    if (c.state === 'wreck') { if (far > 70) respawn(c, player); return { thr: 0, steer: 0, brake: 1 }; }
+    if (c.state === 'knocked') {
+      if (c.t > 0.5 && !c.honked) { c.honked = true; env.sound?.horn(Math.max(0, 0.5 - far / 80), c.type === 'van' ? 0.85 : 1.05); }
+      if (speed < 0.3 && c.t > 1) { c.state = c.hp > 0 ? 'resting' : 'wreck'; c.t = 0; c.honked = false; }
+      return { thr: 0, steer: 0, brake: 0.6 };
+    }
+    if (c.state === 'resting') {
+      if (c.t > 2.5 + Math.random() * 0.02) { c.state = 'recover'; c.t = 0; c.rev = 0; c.slow = 0; }
+      return { thr: 0, steer: 0, brake: 1 };
+    }
+    // recover: steer back to the nearest lane, reversing out if we're nose to a wall or facing the wrong way
+    if (c.t > 25 || c.hp <= 0) { c.state = 'wreck'; return { thr: 0, steer: 0, brake: 1 }; }
+    if (!c.near || (c.t % 0.5) < dt) c.near = nearestLane(c.x, c.z, c.h);
+    const near = c.near; if (!near) { c.state = 'wreck'; return { thr: 0, steer: 0, brake: 1 }; }
+    if (near.d < 1.1 && near.turn < 0.35) { rejoin(c, near); return null; }
+    const [tx, tz] = at(near.lane, near.s + 7), diff = wrap(Math.atan2(tx - c.x, tz - c.z) - c.h);
+    if (c.rev > 0) { c.rev -= dt; return { thr: -0.6, steer: Math.max(-1, Math.min(1, diff * 2.5)) }; }
+    if (Math.abs(diff) > 2.2 && near.d < 6) { c.rev = 1.4; }
+    if (speed < 0.3) { c.slow += dt; if (c.slow > 1.5) { c.rev = 1.2; c.slow = 0; } } else c.slow = 0;
+    return { thr: 0.55 * (1 - Math.min(0.6, Math.abs(diff) * 0.5)), steer: -Math.max(-1, Math.min(1, diff * 2.5)) };
+  }
+  // ---- what a crash does: crumples, sparks, noise, a shake if it's you
+  function impact(c, hit, player, isPlayer) {
+    if (!hit || hit.dv < 1.2) return;
+    const far = player ? Math.hypot(hit.px - player.x, hit.pz - player.z) : 0;
+    if (hit.dv > 2.5 && ((c.dentT || 0) <= 0 || hit.dv > (c.lastDv || 0) * 1.5)) { dent(c, hit.px, hit.pz, hit.nx, hit.nz, hit.dv); c.dentT = 0.3; c.lastDv = hit.dv; } // (one crunch per crash, not one per frame of it)
+    if (hit.dv > 3 || hit.slide > 4) fx.sparks(hit.px, c.y + 0.4, hit.pz, Math.min(18, 4 + hit.dv * 1.5));
+    if ((c.crashT || 0) <= 0) { env.sound?.crash(hit.dv, isPlayer ? 0 : far); c.crashT = 0.18; }
+    else if (hit.slide > 3 && isPlayer) env.sound?.scrape(hit.slide / 10);
+    if (isPlayer) shake = Math.max(shake, Math.min(0.5, hit.dv * 0.04));
+  }
+  let shake = 0;
+  const lastMark = new Map();
+
+  function update(dt, player, crowd, ctl) {
     const night = NIGHT ? NIGHT.uLit.value > 0.35 : false;
+    shake = Math.max(0, shake - dt * 1.5);
+    // ---- the lane cars
     for (const c of cars) {
-      if (c.player || c.parked) { if (c.parked) c.lights.visible = false; continue; } // (yours, or where you left it)
+      c.crashT = (c.crashT || 0) - dt; c.dentT = (c.dentT || 0) - dt;
+      if (c.mode !== 'lane') continue;
       c.lights.visible = night;
-      const fx = Math.sin(c.h), fz = Math.cos(c.h);
+      const fx0 = Math.sin(c.h), fz0 = Math.cos(c.h);
       // what's ahead: other cars, you, people crossing
-      let gap = 99, byCar = false;
-      const look = (x, z, r, car) => { const dx = x - c.x, dz = z - c.z, ah = dx * fx + dz * fz; if (ah <= 0 || ah > 18) return; const side = Math.abs(dx * fz - dz * fx); if (side < r) { const g = ah - c.len / 2 - (car ? car.len / 2 : 0.4); if (g < gap) { gap = g; byCar = !!car; } } };
+      let gap = 99, by = null;
+      const look = (x, z, r, car) => { const dx = x - c.x, dz = z - c.z, ah = dx * fx0 + dz * fz0; if (ah <= 0 || ah > 18) return; const side = Math.abs(dx * fz0 - dz * fx0); if (side < r) { const g = ah - c.len / 2 - (car ? car.len / 2 : 0.4); if (g < gap) { gap = g; by = car || 'person'; } } };
       if (c.ghost <= 0) for (const o of cars) if (o !== c && Math.abs(o.x - c.x) < 20 && Math.abs(o.z - c.z) < 20) look(o.x, o.z, (o.wid + c.wid) / 2 + 0.2, o);
-      if (player) look(player.x, player.z, c.wid / 2 + 0.6, null);
+      if (player && !ctl?.car) look(player.x, player.z, c.wid / 2 + 0.6, null);
       if (crowd) for (const p of crowd) if (Math.abs(p.x - c.x) < 18 && Math.abs(p.z - c.z) < 18) look(p.x, p.z, c.wid / 2 + 0.5, null);
       const toEnd = c.conn ? 99 : c.lane.len - c.s;
       let want = c.lane.vmax;
       if (toEnd < 14) want = Math.min(want, 3 + toEnd * 0.45);       // ease off into the junction
       if (gap < 12) want = Math.min(want, Math.max(0, (gap - 1.5) * 0.9));
+      const v0 = c.v;
       c.v += Math.max(-7 * dt, Math.min(2.2 * dt, want - c.v));     // brake hard, pull away gently
-      if (c.v < 0.05) { c.v = 0; if (byCar) c.stuck += dt; } else c.stuck = 0;
-      if (c.stuck > 4) { c.ghost = 2; c.stuck = 0; }                // two cars nose to nose at a junction: one goes
+      if (c.v < 0.05) {
+        c.v = 0;
+        if (by && by !== 'person') {
+          if (by.mode === 'lane') c.stuck += dt;                       // two cars nose to nose at a junction: one goes
+          else { c.honk -= dt; if (c.honk <= 0) { c.honk = 2.5 + Math.random() * 3; env.sound?.horn(Math.max(0, 0.4 - Math.hypot(c.x - player.x, c.z - player.z) / 70), c.type === 'van' ? 0.85 : 1.05); }
+            if (by.mode === 'free' && by.state === 'wreck') c.stuck += dt * 0.4; }
+        }
+      } else c.stuck = 0;
+      if (c.stuck > 4) { c.ghost = 2; c.stuck = 0; }
       c.ghost -= dt;
-      const d = c.v * dt;
+      const d = c.v * dt, h0 = c.h;
       if (c.conn) { c.conn.t += d / c.conn.len; if (c.conn.t >= 1) { c.lane = c.conn.next; c.s = 0; c.conn = null; } }
       else { c.s += d; if (c.s >= c.lane.len) {
         const next = pickNext(c.lane), p0 = at(c.lane, c.lane.len), p2 = at(next, 0), n = T.nodes[c.lane.to];
@@ -113,17 +222,86 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
         c.conn = { p0, p1: n, p2, t: 0, len: Math.max(0.5, len), next };
       } }
       place(c);
+      c.lw = dt > 0 ? wrap(c.h - h0) / dt : 0;
+      c.vx = Math.sin(c.h) * c.v; c.vz = Math.cos(c.h) * c.v; c.w = c.lw; c.u = c.v;
+      c.ax += ((c.v - v0) / Math.max(dt, 1e-3) - c.ax) * Math.min(1, dt * 6); c.ay += (c.v * c.lw - c.ay) * Math.min(1, dt * 6);
+      c.delta = Math.max(-0.5, Math.min(0.5, Math.atan((c.lw * c.L) / Math.max(1, c.v)))); c.spin += (c.v / c.r) * dt;
     }
+    // ---- the physical cars: yours and any that have been knocked loose
+    const phys = cars.filter((c) => c.mode !== 'lane');
+    const ctlOf = new Map();
+    for (const c of phys) {
+      if (c.mode === 'player') ctlOf.set(c, ctl || { thr: 0, steer: 0, hand: false });
+      else { const k = brain(c, dt, player); if (k) ctlOf.set(c, k); }
+    }
+    const best = new Map();
+    const note = (c, hit) => { if (hit && (!best.has(c) || hit.dv > best.get(c).dv)) best.set(c, hit); };
+    const n = Math.min(6, Math.ceil(dt / 0.0085)), h = dt / n;
+    for (let k = 0; k < n; k++) {
+      for (const c of phys) { if (c.mode === 'lane') continue; stepCar(c, ctlOf.get(c) || { thr: 0, steer: 0 }, h, env); note(c, worldContacts(c, env)); }
+      for (const a of phys) {
+        if (a.mode === 'lane') continue;
+        for (const b of cars) {
+          if (b === a || (b.mode !== 'lane' && cars.indexOf(b) < cars.indexOf(a)) || (b.mode === 'lane' && b.ghost > 0)) continue;
+          const r = (a.len + b.len) / 2 + 0.5; if (Math.abs(a.x - b.x) > r || Math.abs(a.z - b.z) > r) continue;
+          // a quick look before loosening a lane car: are they really touching?
+          if (b.mode === 'lane') { const probe = { ...b, m: 1e9, I: 1e12 }, hit = carContact({ ...a }, probe); if (!hit) continue; loosen(b); if (!phys.includes(b)) phys.push(b); ctlOf.set(b, { thr: 0, steer: 0, brake: 0.6 }); }
+          const hit = carContact(a, b); if (!hit) continue;
+          note(a, hit); note(b, { ...hit, nx: -hit.nx, nz: -hit.nz });
+          if (b.mode === 'free' && b.state !== 'parked' && b.state !== 'wreck' && hit.dv > 0.6) { b.state = 'knocked'; b.t = 0; }
+          if (a.mode === 'free' && a.state !== 'parked' && a.state !== 'wreck' && hit.dv > 0.6) { a.state = 'knocked'; a.t = 0; }
+        }
+      }
+    }
+    for (const [c, hit] of best) impact(c, hit, player, c.mode === 'player');
+    // ---- people (and you, on foot) get out of the way
+    const dodge = (p, c, self) => {
+      const sh = Math.sin(c.h), ch = Math.cos(c.h), sp = Math.hypot(c.vx, c.vz);
+      const ahead = sp > 1 ? Math.min(2.5, sp * 0.35) : 0, dx = p.x - c.x, dz = p.z - c.z;
+      const lz = dx * sh + dz * ch, lx = dx * ch - dz * sh, hl = c.len / 2 + 0.35, hw = c.wid / 2 + 0.4;
+      if (lz < -hl || lz > hl + ahead || Math.abs(lx) > hw) return;
+      if (sp < 0.5 && Math.abs(lz) > hl - 0.1 && Math.abs(lx) > hw - 0.1) return;
+      const side = lx >= 0 ? 1 : -1;
+      for (const sd of [side, -side]) { // jump to whichever side is clear
+        const nx = c.x + ch * sd * (hw + 0.15) + sh * lz, nz = c.z - sh * sd * (hw + 0.15) + ch * lz;
+        if (!env.solid(nx, nz, c.y)) { const k = self ? 1 : Math.min(1, dt * 14); p.x += (nx - p.x) * k; p.z += (nz - p.z) * k; if (!self) { p.h = Math.atan2(nx - c.x, nz - c.z); p.wait = 0.8; } return; }
+      }
+    };
+    for (const c of phys) {
+      if (Math.hypot(c.vx, c.vz) < 0.3) continue;
+      if (crowd) for (const p of crowd) if (Math.abs(p.x - c.x) < 7 && Math.abs(p.z - c.z) < 7) dodge(p, c, false);
+      if (player && !ctl?.car && Math.abs(player.x - c.x) < 7 && Math.abs(player.z - c.z) < 7) dodge(player, c, true);
+    }
+    // ---- tyre marks, tyre smoke, a smoking engine
+    for (const c of phys) {
+      const sh = Math.sin(c.h), ch = Math.cos(c.h), sp = Math.hypot(c.vx, c.vz);
+      const fw = c.spec.drive === 'f', rear = c.slipR > 2.4 || (c.locked && sp > 3) || (c.wheelspin && !fw), front = c.slipF > 3.4 || c.brakeLock || (c.wheelspin && fw);
+      let st = lastMark.get(c); if (!st) { st = {}; lastMark.set(c, st); }
+      for (const w of c.wheels) {
+        const wx = c.x + sh * w.position.z + ch * w.position.x, wz = c.z + ch * w.position.z - sh * w.position.x, isF = w.userData.front;
+        fx.mark(w.uuid, wx, wz, (isF ? front : rear) && sp > 1.5, st);
+        if (!isF && (c.slipR > 4.5 || (c.wheelspin && !fw && sp < 9) || (c.locked && sp > 6)) && Math.random() < dt * 30) fx.smoke(wx, c.y + 0.15, wz, 0.9, 0, c.vx, c.vz);
+        if (isF && c.wheelspin && c.spec.drive === 'f' && sp < 9 && Math.random() < dt * 30) fx.smoke(wx, c.y + 0.15, wz, 0.9, 0, c.vx, c.vz);
+      }
+      if (c.hp < 45 && Math.random() < dt * (c.hp < 15 ? 14 : 6)) fx.smoke(c.x + sh * c.len * 0.38, c.y + 1.0, c.z + ch * c.len * 0.38, 0.7, c.hp < 15 ? 1 : 0.3);
+    }
+    // ---- everything sits on the ground, wheels turning
+    for (const c of cars) {
+      if (c.mode !== 'lane') c.lights.visible = night && c.state !== 'parked' && c.state !== 'wreck';
+      if (player && c.mode === 'lane' && Math.max(Math.abs(c.x - player.x), Math.abs(c.z - player.z)) > 160) { c.root.position.set(c.x, c.y, c.z); c.root.rotation.y = c.h; continue; }
+      poseCar(c, dt, env);
+    }
+    fx.update(dt, env.camera, env.renderer);
   }
   // is a point inside a car (with a little room)? for walking into them
   function hits(x, z, skip) {
     for (const c of cars) {
       if (c === skip) continue;
       const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz > 30) continue;
-      const fx = Math.sin(c.h), fz = Math.cos(c.h), a = dx * fx + dz * fz, s = dx * fz - dz * fx;
+      const fx0 = Math.sin(c.h), fz0 = Math.cos(c.h), a = dx * fx0 + dz * fz0, s = dx * fz0 - dz * fx0;
       if (Math.abs(a) < c.len / 2 + 0.25 && Math.abs(s) < c.wid / 2 + 0.25) return true;
     }
     return false;
   }
-  return { cars, update, hits };
+  return { cars, update, hits, loosen, get shake() { return shake; } };
 }

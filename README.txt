@@ -241,10 +241,18 @@ OUT ON THE STREET (street/)
   Every other street-facing face gets the same treatment automatically from its old look (autoDetail), using the
   list of street faces detail_build.py writes into scene.json. survey_plan.py lists the faces and viewpoints for
   the next ring: python3 street/src/survey_plan.py 160 260.
-  Traffic and trees (street/src/traffic.js) use the PSX vehicle pack and tree pack, converted to models/vehicles/*.glb
-  and models/trees/*.glb (metres, textures embedded). Cars drive the road network detail_build.py builds from the
+  Traffic and trees (street/src/traffic.js): the cars are GGBot's PSX Style Cars (CC0; estate, saloon, hatchback and
+  van in their colours, not the police car, taxi, mail van or old ones), split in Blender into a body and four wheels
+  pivoting at their hubs, scaled to metres, models/vehicles/<type>_<colour>.glb. Their sounds (engine loop, start,
+  stop, doors, horn, handbrake) are in models/sfx/*.mp3. Cars drive the road network detail_build.py builds from the
   street centre lines (S.traffic: a lane each way, on the left), turn at junctions, slow for corners and stop for
-  whatever's in front, you included. The map's street trees use the pack's trees.
+  whatever's in front, you included. The map's street trees use the tree pack.
+  Driving (street/src/carphys.js): every car is a rigid body on four tyres with a grip curve, weight transfer,
+  rear or front drive, wheelspin, locking brakes and a handbrake, so it slides, drifts and spins like San Andreas.
+  Walls come from the collision map; crashes are impulses at the contact point and dent the bodywork where they land.
+  Hit a car in traffic and it comes loose: its driver brakes, honks, waits, steers back to its lane and carries on,
+  or if it's wrecked or stuck it's towed away once you're out of sight. Skid marks, tyre smoke, sparks, a smoking
+  engine when it's badly hurt (it dies at zero). Engine pitch follows the revs through the gears (carsound.js).
   The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
   with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
   grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and

@@ -61,7 +61,7 @@ export function makeAudio() {
     if (nextBird <= 0) { if (day > 0.6 && rain < 0.3) bird(); nextBird = 2 + Math.random() * 6; }
   }
   return {
-    update, get on() { return on; },
+    update, get on() { return on; }, get ctx() { return ctx; }, get out() { return master; },
     toggle() { on = !on; try { localStorage.setItem('shoreditch.sound', on ? '1' : '0'); } catch {} start(); master && master.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.2); return on; },
   };
 }

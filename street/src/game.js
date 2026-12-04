@@ -9,6 +9,7 @@ import { makeSky, WEATHER } from './sky.js';
 import { psxSnap, makePost, snapMaterial } from './post.js';
 import { makeAudio } from './audio.js';
 import { makeTraffic, loadTrees, placeTrees } from './traffic.js';
+import { makeCarSound } from './carsound.js';
 psxSnap(matchMedia('(pointer: coarse)').matches ? 230 : 270); setSnap(snapMaterial);
 
 const $ = (s) => document.querySelector(s);
@@ -92,7 +93,13 @@ for (const k of ['props', 'text', 'railing', 'container0', 'container1', 'contai
 const SKY = makeSky({ scene, renderer, sun, hemi, skyMat: sky.material, W, touch });
 const POST = makePost(renderer, scene, camera, { touch });
 const AUDIO = makeAudio();
-let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGHT }).then((t) => { traffic = t; }).catch((e) => console.warn('Traffic unavailable', e));
+const CARSND = makeCarSound(AUDIO, BASE);
+// what the cars need to know about the street: walls (anything solid higher than a kerb), the ground, how wet it is
+const carEnv = {
+  solid: (x, z, floor) => Math.abs(x) > S.half - 1 || Math.abs(z) > S.half - 1 || cell(x, z) > floor + 0.45,
+  ground: (x, z) => W.groundHeight(x, z), get grip() { return 1 - (SKY.state.wet || 0) * 0.25; }, sound: CARSND, camera, renderer,
+};
+let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGHT, env: carEnv }).then((t) => { traffic = t; }).catch((e) => console.warn('Traffic unavailable', e));
 { // ?time=21:30&weather=rain to start at a given time and weather
   const q = new URLSearchParams(location.search), t = q.get('time'), w = q.get('weather');
   if (t && /^\d{1,2}(:\d{2})?$/.test(t)) { const [hh, mm = 0] = t.split(':').map(Number); SKY.setTime(hh + mm / 60); }
@@ -260,7 +267,8 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyF') toggleAerial();
   if (e.code === 'KeyV') toggleFirst();
-  if (e.code === 'KeyH') goHome();
+  if (e.code === 'KeyH') { if (driving) getOut(); goHome(); }
+  if (e.code === 'KeyQ' && driving) CARSND.horn(0.6, driving.type === 'van' ? 0.85 : 1);
   if (e.code === 'KeyE') { if (driving) getOut(); else if (carNear) getIn(carNear); else if (nearDoor) goInside(); }
   if (e.code === 'KeyC') changeCharacter();
   if (e.code === 'KeyR') toggleRun();
@@ -313,53 +321,45 @@ let nearDoor = false;
 
 // ------------------------------------------------------------------ getting in a car and driving it
 // E (or the button) by any car to get in, E again to get out (it stays where you leave it). W/S or the stick to go and
-// reverse, A/D to steer, Space for the handbrake. You can mount the kerb; walls, posts, people and other cars stop you.
-let driving = null, carNear = null, shownDriving = false;
+// brake or reverse, A/D to steer, Space (or the button on a phone) for the handbrake, Q for the horn. The car is a
+// proper physical car (carphys.js): it grips, slides, drifts, crashes and dents.
+let driving = null, carNear = null, shownDriving = false, carCtl = null, wasHand = false, touchHand = false;
 function nearCar() { if (!traffic) return null; let best = null, bd = 2.2; for (const c of traffic.cars) { const d = Math.hypot(c.x - P.x, c.z - P.z) - c.len / 2; if (d < bd) { bd = d; best = c; } } return best; }
 function getIn(c) {
-  driving = c; c.player = true; c.parked = false; c.conn = null; c.v = 0; c.lights.visible = NIGHT.uLit.value > 0.35;
+  traffic.loosen(c); driving = c; c.mode = 'player'; c.state = null;
   if (C.mode === 'first') toggleFirst();
-  toast(touch ? 'Driving: the stick to go and steer' : 'Driving: W/S go and reverse, A/D steer, Space brake, E get out');
+  CARSND.getIn(c); $('#bJump').textContent = 'Brake';
+  toast(touch ? 'Driving: the stick to go and steer, Brake for the handbrake' : 'Driving: W/S go and brake, A/D steer, Space handbrake, Q horn, E get out');
 }
 function getOut() {
-  const c = driving, rx = -Math.cos(c.h), rz = Math.sin(c.h), fx = Math.sin(c.h), fz = Math.cos(c.h), o = c.wid / 2 + 0.6;
-  const spots = [[c.x + rx * o, c.z + rz * o], [c.x - rx * o, c.z - rz * o], [c.x - fx * (c.len / 2 + 0.8), c.z - fz * (c.len / 2 + 0.8)], [c.x + fx * (c.len / 2 + 0.8), c.z + fz * (c.len / 2 + 0.8)]];
+  const c = driving, rx = Math.cos(c.h), rz = -Math.sin(c.h), fx = Math.sin(c.h), fz = Math.cos(c.h), o = c.wid / 2 + 0.6;
+  const spots = [[c.x - rx * o, c.z - rz * o], [c.x + rx * o, c.z + rz * o], [c.x - fx * (c.len / 2 + 0.8), c.z - fz * (c.len / 2 + 0.8)], [c.x + fx * (c.len / 2 + 0.8), c.z + fz * (c.len / 2 + 0.8)]];
   const s = spots.find(([x, z]) => !blocked(x, z, 0.12) && !traffic.hits(x, z)) || spots[0];
-  c.player = false; c.parked = true; c.v = 0; driving = null;
+  c.mode = 'free'; c.state = 'parked'; c.t = 0; driving = null; carCtl = null;
+  CARSND.getOut(c); $('#bJump').textContent = 'Jump';
   Object.assign(P, { x: s[0], z: s[1], y: floorAt(s[0], s[1], 0), vy: 0, heading: c.h + Math.PI / 2, speed: 0 });
+  camera.fov = 62; camera.updateProjectionMatrix();
 }
-function carFree(c, x, z, h) {
-  const fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
-  for (const a of [-0.5, 0, 0.5]) for (const b of [-0.5, 0.5]) {
-    const px = x + fx * a * c.len + rx * b * c.wid, pz = z + fz * a * c.len + rz * b * c.wid;
-    if (blocked(px, pz, 0.15, 0.05) || traffic.hits(px, pz, c)) return false;
-    if (crowdOn) for (const n of crowd) if (Math.abs(n.x - px) < 0.55 && Math.abs(n.z - pz) < 0.55) return false;
-  }
-  return true;
-}
-function drive(dt) {
+function drive(dt) { // read the controls (the physics runs in traffic.update)
   const c = driving, K = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;
   const thr = THREE.MathUtils.clamp(K('KeyW', 'ArrowUp') - K('KeyS', 'ArrowDown') - stick.y, -1, 1);
   const steer = THREE.MathUtils.clamp(K('KeyD', 'ArrowRight') - K('KeyA', 'ArrowLeft') + stick.x, -1, 1);
+  const hand = keys.has('Space') || touchHand;
   if (Math.abs(thr) > 0.05 && !moved) { moved = true; $('#help').classList.add('hide'); }
-  if (thr > 0.05) c.v += (c.v < -0.2 ? 14 : 7) * thr * dt;
-  else if (thr < -0.05) c.v += (c.v > 0.2 ? 14 : 4.5) * thr * dt;
-  else c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), (1.2 + Math.abs(c.v) * 0.08) * dt);
-  if (keys.has('Space')) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 16 * dt);
-  c.v = THREE.MathUtils.clamp(c.v, -6, 22);
-  const turn = steer * Math.min(1, Math.abs(c.v) / 3) * (1.9 - Math.min(0.9, Math.abs(c.v) / 24)) * Math.sign(c.v || 1);
-  const h = c.h - turn * dt, nx = c.x + Math.sin(h) * c.v * dt, nz = c.z + Math.cos(h) * c.v * dt;
-  if (carFree(c, nx, nz, h)) { c.x = nx; c.z = nz; c.h = h; }
-  else if (carFree(c, c.x, c.z, h)) { c.h = h; c.v *= 0.5; }
-  else { if (Math.abs(c.v) > 4) { AUDIO.bump?.(); } c.v = -c.v * 0.25; }
-  const y = W.groundHeight(c.x, c.z);
-  c.root.position.set(c.x, y + 0.02, c.z); c.root.rotation.y = c.h;
-  Object.assign(P, { x: c.x, z: c.z, y, vy: 0, heading: c.h, speed: 0, grounded: true });
+  if (hand && !wasHand && Math.abs(c.u) > 3) CARSND.handbrake(); wasHand = hand;
+  carCtl = { car: c, thr, steer, hand };
+  CARSND.update(c, thr, dt);
+}
+function followCar(dt) { // after the physics: you're where the car is, the camera chases it
+  const c = driving;
+  Object.assign(P, { x: c.x, z: c.z, y: c.y, vy: 0, heading: c.h, speed: 0, grounded: true });
   me.root.visible = false;
+  const sp = Math.hypot(c.vx, c.vz);
   if (C.mode === 'third') { // chase camera, unless you've just looked round with the mouse or thumb
-    C.want = c.len + 4.5;
-    if (performance.now() - lookT > 1500 && Math.abs(c.v) > 0.5) { let d = (c.h + (c.v < 0 ? 0 : Math.PI)) - C.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.yaw += d * Math.min(1, dt * 2.5); }
+    C.want = c.len + 2.4;
+    if (performance.now() - lookT > 1500 && sp > 0.5) { let d = (c.h + Math.PI) - C.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.yaw += d * Math.min(1, dt * 2.2); }
   }
+  const fov = 62 + Math.min(12, sp * 0.35); if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
 }
 function goInside() {
   if (!BACK) return;
@@ -413,7 +413,8 @@ if (touch) {
   }, { passive: false });
   const end = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick.id) { stick.id = null; stick.x = stick.y = 0; $('#stick').style.display = 'none'; } if (t.identifier === lookId) lookId = null; } };
   cv.addEventListener('touchend', end); cv.addEventListener('touchcancel', end);
-  $('#bJump').addEventListener('touchstart', (e) => { touchJump = true; e.preventDefault(); }, { passive: false });
+  $('#bJump').addEventListener('touchstart', (e) => { touchJump = true; touchHand = true; e.preventDefault(); }, { passive: false });
+  for (const ev of ['touchend', 'touchcancel']) $('#bJump').addEventListener(ev, () => { touchHand = false; });
 }
 function showStick(x, y) { const s = $('#stick'); s.style.display = 'block'; s.style.left = x - 60 + 'px'; s.style.top = y - 60 + 'px'; moveKnob(0, 0); }
 function moveKnob(x, y) { $('#knob').style.transform = `translate(${x * 40}px, ${y * 40}px)`; }
@@ -500,7 +501,8 @@ function step(dt) {
   me.root.visible = C.mode !== 'first';
   }
   stepCrowd(dt);
-  if (traffic) traffic.update(dt, P, crowdOn ? crowd : null);
+  if (traffic) traffic.update(dt, P, crowdOn ? crowd : null, driving ? carCtl : null);
+  if (driving) followCar(dt);
 
   // camera
   C.dist = THREE.MathUtils.lerp(C.dist, C.want, Math.min(1, dt * 5));
@@ -511,6 +513,7 @@ function step(dt) {
     for (let t = 0.6; t < d; t += 0.25) { const x = camTarget.x + dir.x * t, y = camTarget.y + dir.y * t, z = camTarget.z + dir.z * t; const top = cell(x, z); if ((top && top > y - 0.3) || y < 0.25) { d = Math.max(0.6, t - 0.3); break; } }
   }
   camera.position.copy(camTarget).addScaledVector(dir, d);
+  const shk = traffic ? traffic.shake : 0; if (shk > 0) { camTarget.x += (Math.random() - 0.5) * shk; camTarget.y += (Math.random() - 0.5) * shk; camera.position.y += (Math.random() - 0.5) * shk * 0.5; }
   if (C.mode === 'first') { camera.position.copy(camTarget).addScaledVector(dir, -0.15); camera.lookAt(camTarget.x - dir.x, camTarget.y - dir.y, camTarget.z - dir.z); }
   else camera.lookAt(camTarget);
 
@@ -528,7 +531,7 @@ function step(dt) {
 
   const nd = !!BACK && Math.hypot(P.x - HOME.x, P.z - HOME.z) < 3.2 && C.mode !== 'aerial';
   const cn = !driving && C.mode !== 'aerial' ? nearCar() : null;
-  if (cn !== carNear || !!driving !== shownDriving) { carNear = cn; shownDriving = !!driving; $('#bCar').hidden = !carNear && !driving; $('#bCar').textContent = (driving ? 'Get out' : 'Get in') + (touch ? '' : ' (E)'); }
+  if (cn !== carNear || !!driving !== shownDriving) { carNear = cn; shownDriving = !!driving; $('#bCar').hidden = !carNear && !driving; $('#bCar').classList.toggle('drv', !!driving); $('#bCar').textContent = (driving ? 'Get out' : 'Get in') + (touch ? '' : ' (E)'); }
   if (nd !== nearDoor) { nearDoor = nd; $('#bIn').hidden = !nd || !!carNear || !!driving; }
   tStreet -= dt;
   if (tStreet < 0) { tStreet = 0.4; const n = nearestStreet(P.x, P.z); if (n && n !== street) { street = n; toast(n); } }
@@ -543,7 +546,7 @@ function sizeMini() { const s = Math.round(Math.min(210, Math.max(130, innerWidt
 sizeMini();
 
 // hooks for testing and for loading your own models later
-window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
+window.__game = { THREE, scene, camera, renderer, P, C, W, S, step, getIn: (c) => getIn(c), getOut: () => driving && getOut(), get me() { return me; }, get traffic() { return traffic; }, crowd, sun, render: () => POST.render(),
   place(x, z, yaw = C.yaw, pitch = C.pitch, dist = C.want) { const f = findFree(x, z); Object.assign(P, { x: f.x, z: f.z, y: floorAt(f.x, f.z, 0), heading: yaw + Math.PI }); Object.assign(C, { yaw, pitch, want: dist, dist, mode: dist > 30 ? 'aerial' : dist < 0.5 ? 'first' : 'third' }); } };
 
 $('#loading').remove();
