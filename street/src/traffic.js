@@ -88,6 +88,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
   function update(dt, player, crowd) {
     const night = NIGHT ? NIGHT.uLit.value > 0.35 : false;
     for (const c of cars) {
+      if (c.player || c.parked) { if (c.parked) c.lights.visible = false; continue; } // (yours, or where you left it)
       c.lights.visible = night;
       const fx = Math.sin(c.h), fz = Math.cos(c.h);
       // what's ahead: other cars, you, people crossing
@@ -115,8 +116,9 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT }) {
     }
   }
   // is a point inside a car (with a little room)? for walking into them
-  function hits(x, z) {
+  function hits(x, z, skip) {
     for (const c of cars) {
+      if (c === skip) continue;
       const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz > 30) continue;
       const fx = Math.sin(c.h), fz = Math.cos(c.h), a = dx * fx + dz * fz, s = dx * fz - dz * fx;
       if (Math.abs(a) < c.len / 2 + 0.25 && Math.abs(s) < c.wid / 2 + 0.25) return true;
