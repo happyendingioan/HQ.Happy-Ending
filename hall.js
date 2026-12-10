@@ -1165,12 +1165,12 @@ function buildHall(){
   let myNameSet = '';
   function shake(elm){ elm.classList.remove('shake'); void elm.offsetWidth; elm.classList.add('shake'); }
   function showNameCard(){ unlockMouse(); nameBox.classList.remove('away'); $h('hallMe').hidden = true; setTimeout(() => nameIn.focus(), 50); }
-  function updateMe(){ $h('hallMe').textContent = `👋 ${myNameSet} · ${info(document.getElementById('roomIn').value || 'lobby').name} ✎`; }
+  function updateMe(){ $h('hallMe').textContent = `👋 ${myNameSet} · ${(i => i.label || i.name)(info(document.getElementById('roomIn').value || 'lobby'))} ✎`; }
   function submitName(){
     const name = nameIn.value.trim();
     if(!name){ shake($h('hallNameCard')); nameIn.focus(); $h('hallNameLabel').textContent = 'Who\'s knocking? Type your name first.'; return false; }
     let g = null; try{ g = localStorage.getItem('upbyere-gender'); }catch(e){}
-    if(!g){ shake($h('hallGender')); $h('hallNameLabel').textContent = 'And are you a man or a woman? (For your character in the meeting.)'; return false; }
+    if(!g){ try{ localStorage.setItem('upbyere-gender', Math.random() < .5 ? 'woman' : 'man'); }catch(e){} } // (the shuffle normally picks this; just in case it hasn't loaded)
     myNameSet = name; document.getElementById('nameIn').value = name;
     try{ localStorage.setItem('upbyere-name', name); }catch(e){}
     nameBox.classList.add('away'); nameIn.blur();
@@ -1231,7 +1231,7 @@ function buildHall(){
   const presets = ((window.UPBYERE_HALLWAY || {}).rooms || []).filter(r => r && r.name);
   function setRoom(r){
     const i = info(r);
-    $h('hallRoomBtn').textContent = i.name + ' ✎';
+    $h('hallRoomBtn').textContent = (i.label || i.name) + ' ✎';
     setPlaque(i.preset ? ((window.UPBYERE_HALLWAY || {}).nameplate || {}).small || 'Office of' : 'Room', i.plaque || i.name);
     [...$h('hallRoomPick').children].forEach(b => b.classList.toggle('on', b.dataset.room && info(b.dataset.room).name === i.name));
   }
@@ -1241,6 +1241,7 @@ function buildHall(){
   for(const r of presets){ const b = document.createElement('button'); b.type = 'button'; b.dataset.room = r.name; b.textContent = r.name; b.onclick = () => pickRoom(r.name); $h('hallRoomPick').append(b); }
   setRoom(roomIn.value || (presets[0] && presets[0].name) || 'lobby');
   $h('hallRoomBtn').onclick = () => { const p = $h('hallRoomPick'); p.hidden = !p.hidden; };
+  if(presets.length < 2) $h('hallRoom').hidden = true; // just the one room (the boardroom): nothing to pick
   function pickRoom(raw){
     const v = info(raw || 'lobby').name, changed = info(roomIn.value).name !== v;
     roomIn.value = v; setRoom(v); $h('hallRoomPick').hidden = true;

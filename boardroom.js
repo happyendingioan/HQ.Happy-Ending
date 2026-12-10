@@ -54,14 +54,33 @@ export const COSTUMES = ['santa', 'elf'];
 // hats from lost property (lobby/eggs.js): any time of year, as are the costumes if they came from there (found: true)
 export const HATS = ['sombrero', 'viking', 'crown', 'chef', 'clown', 'propeller', 'party'];
 export function santaSeason(now = new Date()){ return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() === 1); }
-const costumed = (l, costume) => ({ ...l, costume, pinstripe: false, pinstripeW: false, check: false, checkTrousers: false, style: 'jacket', jacket: true, skirt: false });
+const costumed = (l, costume) => ({ ...l, costume, casual: false, pinstripe: false, pinstripeW: false, check: false, checkTrousers: false, style: 'jacket', jacket: true, skirt: false });
 export function costumeLook(costume = 'santa'){ return costumed(randomLook(), costume); }
 export const santaLook = () => costumeLook('santa');
+// The shuffle on the name card picks who you are: mostly people in work clothes (men and women about equally), now and
+// then someone dressed down in their own clothes or Santa (any time of year), and very rarely Shakespeare: the bronze
+// statue from the street, with your face on it. Returns { gender, look, kind }.
+export const SHUFFLE_ODDS = { bard: .02, santa: .08, casual: .10 }; // the rest: work clothes
+export function shuffleLook(prevKind){
+  let kind = 'work';
+  for(let t = 0; t < 3; t++){ // (the same special twice in a row would feel broken, so roll again)
+    const r = Math.random();
+    kind = r < SHUFFLE_ODDS.bard ? 'bard' : r < SHUFFLE_ODDS.bard + SHUFFLE_ODDS.santa ? 'santa' : r < SHUFFLE_ODDS.bard + SHUFFLE_ODDS.santa + SHUFFLE_ODDS.casual ? 'casual' : 'work';
+    if(kind === 'work' || kind !== prevKind) break;
+  }
+  const gender = kind === 'bard' ? 'man' : Math.random() < .5 ? 'woman' : 'man';
+  let look = randomLook();
+  if(kind === 'casual') look = { ...look, casual: true };
+  if(kind === 'santa' || kind === 'bard') look = { ...costumed(look, kind), anytime: true };
+  return { gender, look, kind };
+}
+export const lookKind = l => !l ? 'work' : l.costume === 'bard' ? 'bard' : l.costume === 'santa' || l.santa ? 'santa' : l.costume === 'elf' ? 'elf' : l.casual ? 'casual' : 'work';
 const HEX = /^#[0-9a-f]{6}$/i;
 export function cleanLook(l){
   const d = randomLook(); if(!l || typeof l !== 'object') return d;
-  const costume = l.santa ? 'santa' : COSTUMES.includes(l.costume) ? l.costume : null;
-  if(costume) return santaSeason() || l.found ? { ...costumed(cleanLook({ ...l, santa: false, costume: null }), costume), found: !!l.found } : cleanLook({ ...l, santa: false, costume: null }); // out of season: back into a suit (unless it came from lost property)
+  const costume = l.santa ? 'santa' : COSTUMES.includes(l.costume) || l.costume === 'bard' ? l.costume : null;
+  // Christmas costumes are for December, unless they came from lost property (found) or the name card's shuffle (anytime)
+  if(costume) return santaSeason() || l.found || l.anytime || costume === 'bard' ? { ...costumed(cleanLook({ ...l, santa: false, costume: null }), costume), found: !!l.found, anytime: !!l.anytime } : cleanLook({ ...l, santa: false, costume: null, anytime: false }); // out of season: back into a suit (unless it came from lost property)
   const col = (v, f) => typeof v === 'string' && HEX.test(v) ? v : f;
   return { suit: col(l.suit, d.suit), pinstripe: !!l.pinstripe, double: !!l.double, tie: col(l.tie, d.tie), tie2: col(l.tie2, d.tie2),
     tiePattern: LOOKS.tiePatterns.includes(l.tiePattern) ? l.tiePattern : 'plain', shirt: col(l.shirt, d.shirt), hair: col(l.hair, d.hair), skirt: !!l.skirt,
@@ -69,7 +88,7 @@ export function cleanLook(l){
     body: Number.isFinite(l.body) && l.body >= 0 && l.body < 1 ? l.body : d.body,
     jacketW: col(l.jacketW, d.jacketW), trousersW: col(l.trousersW, d.trousersW), blouse: col(l.blouse, d.blouse), belt: col(l.belt, d.belt),
     style: l.style === 'blouse' || l.style === 'jacket' ? l.style : d.style, check: typeof l.check === 'boolean' ? l.check : d.check, checkTrousers: typeof l.checkTrousers === 'boolean' ? l.checkTrousers : d.checkTrousers,
-    pinstripeW: typeof l.pinstripeW === 'boolean' ? l.pinstripeW : d.pinstripeW, pinstripeJacket: !!l.pinstripeJacket, hat: HATS.includes(l.hat) ? l.hat : null };
+    pinstripeW: typeof l.pinstripeW === 'boolean' ? l.pinstripeW : d.pinstripeW, pinstripeJacket: !!l.pinstripeJacket, hat: HATS.includes(l.hat) ? l.hat : null, casual: !!l.casual };
 }
 
 const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); const f = c => Math.max(0, Math.min(255, Math.round(c * k))); return `rgb(${f(n >> 16)},${f(n >> 8 & 255)},${f(n & 255)})`; };

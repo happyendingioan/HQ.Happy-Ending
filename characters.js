@@ -379,7 +379,28 @@ function suitTexture(kit, look){
   x.putImageData(img, 0, 0);
   return c;
 }
+// dressed down: the model's own clothes, as they came
+function ownClothes(kit){
+  const c = document.createElement('canvas'); c.width = c.height = T; c.getContext('2d').drawImage(kit.image, 0, 0, T, T); return c;
+}
+// Shakespeare: the model cast in bronze, like the statue on the street. Under the bronze he's in a plain doublet and
+// hose (the suit, all one cloth, no tie), so no modern shirt prints show; the bronze keeps all its folds and shading.
+function bronzeTexture(kit, look){
+  if(!kit.bronzeCv){
+    const cloth = '#6a5038', plain = { ...look, costume: null, casual: false, style: 'jacket', jacket: true, suit: cloth, jacketW: cloth, trousersW: cloth, shirt: '#c9b48e', blouse: '#c9b48e',
+      tie: cloth, tie2: cloth, tiePattern: 'plain', pinstripe: false, pinstripeW: false, check: false, checkTrousers: false, shoes: '#3a2416', belt: '#3a2416' };
+    const c = kit.suit && REPAINT_CLOTHES ? suitTexture(kit, plain) : ownClothes(kit), x = c.getContext('2d', { willReadFrequently: true }), img = x.getImageData(0, 0, T, T), a = img.data;
+    for(let i = 0; i < a.length; i += 4){
+      const L = (a[i] * .3 + a[i + 1] * .59 + a[i + 2] * .11) / 255, t = .3 + L * .8;
+      a[i] = Math.min(255, 52 + t * 150); a[i + 1] = Math.min(255, 37 + t * 110); a[i + 2] = Math.min(255, 22 + t * 64);
+    }
+    x.putImageData(img, 0, 0); kit.bronzeCv = c;
+  }
+  const c = document.createElement('canvas'); c.width = c.height = T; c.getContext('2d').drawImage(kit.bronzeCv, 0, 0); return c;
+}
 function baseTexture(kit, look){
+  if(look.costume === 'bard') return bronzeTexture(kit, look);
+  if(look.casual) return ownClothes(kit);
   if(kit.suit && REPAINT_CLOTHES) return suitTexture(kit, look);
   const { cls, lum, ref, base } = classify(kit);
   const c = document.createElement('canvas'); c.width = c.height = T; const x = c.getContext('2d'); x.drawImage(base, 0, 0);
@@ -453,7 +474,8 @@ function skinTexture(ch, rgb){
   const img = x.getImageData(0, 0, T, T), d = img.data;
   // shift their skin by the ratio between the person's tone and theirs: keeps all the model's shading and detail
   const ratio = rgb.map((v, k) => Math.max(.45, Math.min(1.7, v / Math.max(1, skinRGB[k]))));
-  const S = REPAINT_CLOTHES ? (ch.blouseOnly ? ch.kit.blouseData : ch.kit.suitData) || null : null;
+  if(ch.statue){ x.drawImage(ch.base, 0, 0); ch.skinRGB = rgb.slice(); ch.skinAt = performance.now(); return c; } // bronze all over: nothing to tint
+  const S = REPAINT_CLOTHES && !ch.casual ? (ch.blouseOnly ? ch.kit.blouseData : ch.kit.suitData) || null : null;
   for(let i = 0; i < T * T; i++){
     const w = skinW[i]; if(!w || (S && S[i * 4] >= 20)) continue; // not where the suit is
     for(let k = 0; k < 3; k++) d[i * 4 + k] = Math.min(255, d[i * 4 + k] * (1 + w * (ratio[k] - 1)));
@@ -477,7 +499,7 @@ export function makeModelCharacter(kits, person, look, psx){
   const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
   const mat = psx(new THREE.MeshBasicMaterial({ map: tex }));
   // sleeve pinstripes drawn by the shader (men; see sleeveStripes)
-  const pinOn = kit.gender === 'man' && REPAINT_CLOTHES && !!look.pinstripe, sum = rgbOf(look.suit || '#22314f').reduce((a, b) => a + b, 0);
+  const pinOn = kit.gender === 'man' && REPAINT_CLOTHES && !!look.pinstripe && !look.casual && look.costume !== 'bard', sum = rgbOf(look.suit || '#22314f').reduce((a, b) => a + b, 0);
   if(kit.tpl && pinOn){
     const uPin = { value: sum > 420 ? .8 : 1.32 }, before = mat.onBeforeCompile;
     mat.onBeforeCompile = (sh, r) => {
@@ -494,6 +516,7 @@ export function makeModelCharacter(kits, person, look, psx){
   for(const [k, n] of Object.entries(kit.names)) if(n){ let f = null; body.traverse(o => { if(o.isBone && o.name === n) f = f || o; }); bones[k] = f; }
   const hats = look.costume === 'santa' ? santaHat : look.costume === 'elf' ? elfHat : null, extra = {};
   if(hats && bones.head) hats(root, body, bones.head, psx, kit, extra);
+  else if(look.costume === 'bard' && bones.head) bardKit(root, body, bones, psx);
   else if(look.hat && HAT_MAKERS[look.hat] && bones.head) foundHat(root, body, bones.head, psx, look.hat);
   const mixer = new THREE.AnimationMixer(body), actions = {};
   for(const [n, clip] of Object.entries(kit.clips)){
@@ -501,7 +524,7 @@ export function makeModelCharacter(kits, person, look, psx){
     if(n !== 'walk') a.setLoop(THREE.LoopPingPong, Infinity); // forwards then backwards, so there's no jump where the loop restarts
     actions[n] = a;
   }
-  const ch = { kind: 'model', kit, root, body, bones, base, cv, cx, tex, mat, hipRest: kit.hipRest, mixer, actions, cur: null, blouseOnly: kit.gender === 'woman' && look.style === 'blouse',
+  const ch = { kind: 'model', kit, root, body, bones, base, cv, cx, tex, mat, hipRest: kit.hipRest, mixer, actions, cur: null, blouseOnly: kit.gender === 'woman' && look.style === 'blouse', casual: !!look.casual, statue: look.costume === 'bard',
     idleClip: pickWeighted(SIT_IDLES[kit.gender] || SIT_IDLES.man), talkClip: 'sit_talk', earMat: extra.earMat };
   play(ch, ch.idleClip, 0);
   ch.actions[ch.idleClip].time = Math.random() * kit.clips[ch.idleClip].duration;
@@ -531,6 +554,34 @@ function santaHat(root, body, head, psx){
   const b2 = new THREE.Mesh(new THREE.ConeGeometry(r * .6, r * 1.1, 8), furShade); b2.rotation.x = Math.PI; b2.position.set(0, -r * 1.25, -r * .05); b2.scale.z = .6; beard.add(b2);
   head.attach(hat); head.attach(beard);
   for(const o of [hat, beard]) o.traverse(m => { if(m.isMesh) m.frustumCulled = false; });
+}
+// Shakespeare (the statue from the street): a big pleated ruff round the neck and a cloak from the shoulders to the
+// knees, in bronze
+function bardKit(root, body, bones, psx){
+  const { c, r } = headSize(root, body, bones.head);
+  const bronze = psx(new THREE.MeshBasicMaterial({ color: '#a8824a', side: THREE.DoubleSide })), deep = psx(new THREE.MeshBasicMaterial({ color: '#6e5230', side: THREE.DoubleSide }));
+  const W = b => b ? b.getWorldPosition(new THREE.Vector3()) : null;
+  const neck = W(bones.neck) || c.clone().add(new THREE.Vector3(0, -r * 1.1, 0));
+  // the ruff: a fat ring of pleats round the neck, just under the chin
+  const ruff = new THREE.Group(); ruff.position.set(neck.x, neck.y + r * .22, neck.z + r * .1); root.add(ruff);
+  const R0 = r * 1.05, tube = r * .42, N = 22;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(R0, tube, 6, N), bronze); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 1, .8); ruff.add(ring);
+  for(let i = 0; i < N; i++){ // the pleats: darker folds standing out round the edge
+    const a = (i + .5) / N * Math.PI * 2, p = new THREE.Mesh(new THREE.BoxGeometry(tube * .5, tube * 1.7, tube * 1.2), deep);
+    p.position.set(Math.cos(a) * (R0 + tube * .75), 0, Math.sin(a) * (R0 + tube * .75)); p.rotation.y = -a; ruff.add(p);
+  }
+  (bones.neck || bones.head).attach(ruff);
+  // the cloak: hangs from the shoulders round his back, flaring out down to the knees
+  const l = W(bones.uaL) || W(bones.clL), rr = W(bones.uaR) || W(bones.clR), chest = W(bones.chest), knee = W(bones.shL) || W(bones.shR);
+  if(l && rr && chest && knee){
+    const half = l.distanceTo(rr) / 2, topY = Math.max(l.y, rr.y) + .03, botY = knee.y + .02, h = topY - botY;
+    const g = new THREE.CylinderGeometry(half + .05, half + .2, h, 14, 1, true, Math.PI / 2, Math.PI); // the back half of a cone
+    const cloak = new THREE.Mesh(g, bronze); cloak.position.set((l.x + rr.x) / 2, (topY + botY) / 2, chest.z - .01); cloak.scale.z = .62; root.add(cloak);
+    const hem = new THREE.Mesh(new THREE.TorusGeometry(half + .2, .012, 4, 14, Math.PI), deep); hem.rotation.x = Math.PI / 2; hem.rotation.z = Math.PI;
+    hem.position.set(cloak.position.x, botY, cloak.position.z); hem.scale.y = .62; root.add(hem);
+    for(const o of [cloak, hem]){ (bones.chest || bones.spine || bones.hips).attach(o); o.frustumCulled = false; }
+  }
+  ruff.traverse(m => { if(m.isMesh) m.frustumCulled = false; });
 }
 // an elf: a tall green hat with a red brim and a little gold bell on the tip, and pointy ears (their skin colour)
 function kitSkin(kit){
@@ -781,9 +832,12 @@ export function paintFace(ch, video, box, kp){
       x.setTransform(...toTex);
       x.save(); x.translate(0, .28); x.scale(1, 1.2);
       const sg = x.createRadialGradient(0, 0, .5, 0, 0, 1.15);
-      sg.addColorStop(0, `rgba(${skin},.9)`); sg.addColorStop(.6, `rgba(${skin},.5)`); sg.addColorStop(1, `rgba(${skin},0)`);
+      const halo = ch.statue ? '176,132,76' : skin; // (Shakespeare: your face in bronze too)
+      sg.addColorStop(0, `rgba(${halo},.9)`); sg.addColorStop(.6, `rgba(${halo},.5)`); sg.addColorStop(1, `rgba(${halo},0)`);
       x.fillStyle = sg; x.fillRect(-2, -2, 4, 4); x.restore();
+      if(ch.statue) x.filter = 'sepia(1) saturate(1.7) brightness(.92)';
       x.drawImage(faceCv, FX0, FY0, FW, FH);
+      if(ch.statue) x.filter = 'none';
       x.restore();
     }
   }

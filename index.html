@@ -139,9 +139,6 @@
   main.board #stageWrap{padding:0}
   main.board{grid-template-columns:1fr !important}
   main.board #people{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none} /* videos keep playing for the faces */
-  .genderRow{display:flex;align-items:center;gap:6px;margin:8px 0;font-size:13.5px}
-  .genderRow button{padding:.35em .9em;border-radius:999px;font-size:13px}
-  .genderRow button.on{background:var(--accent);border-color:var(--accent);color:#1b0f08;font-weight:700}
   main.screen #screenWrap{display:flex}
   /* tile mute controls */
   .tile .muted{position:absolute;left:8px;top:8px;background:var(--bad);color:#1b0f08;font-size:11.5px;font-weight:600;padding:.1em .55em;border-radius:999px}
@@ -415,7 +412,6 @@
       <p>Video calls where everyone's face ends up in the scenery.</p>
       <label for="nameIn">Your name (everyone inside sees this when you knock)</label>
       <input id="nameIn" type="text" maxlength="24" placeholder="e.g. Sam" autocomplete="name">
-      <div class="genderRow" id="genderRow"><span>I'm a</span><button type="button" data-g="man">Man</button><button type="button" data-g="woman">Woman</button></div>
       <label for="roomIn">Room</label>
       <select id="roomIn"></select>
       <div class="row">
@@ -443,8 +439,7 @@
     <div id="hallNameCard">
       <label for="hallName" id="hallNameLabel">Who's knocking?</label>
       <input id="hallName" type="text" maxlength="24" placeholder="Your name" autocomplete="name">
-      <div class="genderRow" id="hallGender"><span>I'm a</span><button type="button" data-g="man">Man</button><button type="button" data-g="woman">Woman</button></div>
-      <div id="lookBox" hidden><canvas id="lookCanvas" width="110" height="140"></canvas><div class="lookSide"><small>This is you in the meeting</small><button type="button" id="lookShuffle">Shuffle outfit</button><small class="dim">Drag to turn round. Your face goes on when you're in.</small></div></div>
+      <div id="lookBox" hidden><canvas id="lookCanvas" width="110" height="140"></canvas><div class="lookSide"><small>This is you in the meeting</small><button type="button" id="lookShuffle">🎲 Shuffle</button><small class="dim">Drag to turn round. Your face goes on when you're in.</small></div></div>
       <button id="hallNameOk" class="primary">That's me →</button>
       <div class="hallRoomRow" id="hallRoom">Room: <button id="hallRoomBtn" class="linkish"></button></div>
       <div id="hallRoomPick" hidden></div>
@@ -1811,7 +1806,7 @@ function makeTile(p){
 function showMic(p, on){ p.micOn = on; if(p.mutedEl) p.mutedEl.hidden = on; }
 function updateCount(){
   const n = people.size + 1;
-  $('#roomLabel').innerHTML = solo ? '<b>Solo</b> · just you' : `<b>${esc(window.cubicleName ? '🚽 ' + window.cubicleName : roomInfo(room).name)}</b> · ${n} ${n === 1 ? 'person' : 'people'}${window.cubicleName ? ' of 2' : ''}`;
+  $('#roomLabel').innerHTML = solo ? '<b>Solo</b> · just you' : `<b>${esc(window.cubicleName ? '🚽 ' + window.cubicleName : roomLabel(room))}</b> · ${n} ${n === 1 ? 'person' : 'people'}${window.cubicleName ? ' of 2' : ''}`;
   $('#liveDot').classList.toggle('live', !solo && !!peer && peer.open);
 }
 
@@ -2012,7 +2007,7 @@ function knock(list, names = []){
     const admittedBy = new Set(), yesVotes = new Set(), conns = new Map(), buffered = [];
     let done = false, ok = false;
     const who = names.length === 1 ? names[0] : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : '';
-    const status = () => { const need = Math.ceil(targets.size / 2); setWait(`Knocking on ${window.cubicleName || roomInfo(room).name}…`, targets.size === 1 ? `Waiting for ${who || 'the person inside'} to let you in.` : `${who ? who + ' are inside. ' : ''}Half the room has to let you in: ${yesVotes.size} of ${need} yes so far.`); };
+    const status = () => { const need = Math.ceil(targets.size / 2); setWait(`Knocking on ${window.cubicleName || roomLabel(room)}…`, targets.size === 1 ? `Waiting for ${who || 'the person inside'} to let you in.` : `${who ? who + ' are inside. ' : ''}Half the room has to let you in: ${yesVotes.size} of ${need} yes so far.`); };
     knockConns = conns;
     const finish = (success, msg) => {
       if(done) return; knockConns = null; done = true; ok = success; clearTimeout(timer); cancelKnock = null;
@@ -2105,7 +2100,7 @@ async function joinRoom(){
   let first = await claimLobby(), got = null;
   for(let i = 0; !first && handedOver && i < 6; i++){ await sleep(700); first = await claimLobby(); } // your other tab is letting go of the room
   for(let tries = 0; !first && !got; tries++){
-    setWait(`Knocking on ${window.cubicleName || roomInfo(room).name}…`, tries ? 'Nobody answered, so the room is clearing out. One moment…' : 'Asking who\'s inside…');
+    setWait(`Knocking on ${window.cubicleName || roomLabel(room)}…`, tries ? 'Nobody answered, so the room is clearing out. One moment…' : 'Asking who\'s inside…');
     let ask = null;
     try{ ask = await askLobby(); }catch(e){ if(tries > 8) throw e; }
     if(window.cubicleRoom && ask && ask.list && ask.list.length >= 2) throw new Error('Engaged: there are already two people in that cubicle.');
@@ -2425,7 +2420,6 @@ window.boardScreen = () => screenStream ? { stream: screenStream, who: 'me' } : 
 // your outfit and gender go to everyone else every few seconds (cheap, and late joiners get it too)
 function myGender(){ try{ return localStorage.getItem('upbyere-gender') === 'woman' ? 'woman' : 'man'; }catch(e){ return 'man'; } }
 setInterval(() => { if(!solo && people.size && window.myLook) broadcast({ t: 'look', gender: myGender(), look: window.myLook }); }, 4000);
-// pick man or woman (the join form and the hallway card both use these buttons)
 // phone VR (the boardroom): side-by-side eyes for a phone headset, the view turned by moving your head
 if(matchMedia('(pointer: coarse)').matches && 'DeviceOrientationEvent' in window) $('#vrBtn').hidden = false;
 $('#vrBtn').onclick = async () => {
@@ -2447,13 +2441,6 @@ function exitVR(){
 $('#vrExit').onclick = exitVR;
 document.addEventListener('fullscreenchange', () => { if(!document.fullscreenElement && window.Board && Board.inVR) exitVR(); });
 window.lookChanged = () => { if(!solo && people.size) broadcast({ t: 'look', gender: myGender(), look: window.myLook }); };
-function wireGender(row){
-  if(!row) return;
-  const sync = () => row.querySelectorAll('button').forEach(b => b.classList.toggle('on', localStorage.getItem('upbyere-gender') === b.dataset.g));
-  row.querySelectorAll('button').forEach(b => b.onclick = e => { e.stopPropagation(); try{ localStorage.setItem('upbyere-gender', b.dataset.g); }catch(err){} document.querySelectorAll('.genderRow').forEach(r => r.sync && r.sync()); window.refreshLookPreview && window.refreshLookPreview(); window.lookChanged(); });
-  row.sync = sync; sync();
-}
-wireGender($('#genderRow')); wireGender($('#hallGender'));
 $('#camBtn').onclick = () => { const t = localStream.getVideoTracks()[0]; if(!t) return; t.enabled = !t.enabled; $('#camBtn').textContent = t.enabled ? 'Camera on' : 'Camera off'; $('#camBtn').classList.toggle('off', !t.enabled); };
 $('#shuffleBtn').onclick = () => {
   if(!scene) return;
@@ -2858,6 +2845,7 @@ window.Drunk = (() => {
 const ROOMS = ((window.UPBYERE_HALLWAY || {}).rooms || []).filter(r => r && r.name);
 if(!ROOMS.length) ROOMS.push({ name: 'Lobby', plaque: 'Lobby' });
 window.roomInfo = raw => ({ ...(ROOMS.find(r => slug(r.name) === slug(raw || '')) || ROOMS[0]), preset: true });
+window.roomLabel = raw => { const i = roomInfo(raw); return i.label || i.name; }; // what people see (the name is its key)
 // this browser's own storage: saved scenes (when the team library is off) and hallway snapshots
 const openDb = () => new Promise((res, rej) => {
   const r = indexedDB.open('upbyere', 2);
@@ -3141,9 +3129,10 @@ async function loadScenePack(){
 (async function boot(){
   try{ $('#nameIn').value = localStorage.getItem('upbyere-name') || ''; }catch(e){}
   // one room per person: only the offices in hallway/hallway.js. A link to anything else opens the first one.
-  $('#roomIn').innerHTML = ROOMS.map(r => `<option value="${r.name.replace(/"/g, '&quot;')}">${r.name.replace(/</g, '&lt;')}</option>`).join('');
+  $('#roomIn').innerHTML = ROOMS.map(r => `<option value="${r.name.replace(/"/g, '&quot;')}">${(r.label || r.name).replace(/</g, '&lt;')}</option>`).join('');
   { const h = decodeURIComponent(location.hash.slice(1)); $('#roomIn').value = roomInfo(h).name; }
-  if(location.hash.length > 1) $('#joinBtn').textContent = 'Join ' + roomInfo(decodeURIComponent(location.hash.slice(1))).name;
+  $('#joinBtn').textContent = 'Join ' + roomLabel(decodeURIComponent(location.hash.slice(1)));
+  if(ROOMS.length < 2){ $('#roomIn').hidden = true; const lb = document.querySelector('label[for="roomIn"]'); if(lb) lb.hidden = true; } // one room: nothing to pick
   try{ await Promise.race([document.fonts.load(`800 66px "Bricolage Grotesque"`), sleep(1500)]); }catch(e){}
   await loadScenePack();
   if(CFG.includeDrawnFarm) scenes.push(buildArt(farm));
@@ -3156,30 +3145,30 @@ async function loadScenePack(){
 <script type="module" src="hall.js" onerror="var h=document.getElementById('hall');if(h)h.remove()"></script>
 <script type="module">
   // the 3D boardroom (boardroom.js). If it can't start (no 3D), the meeting just uses the scenes as before.
-  import { makeBoardroom, randomLook, cleanLook, santaSeason, costumeLook, COSTUMES } from './boardroom.js';
+  import { makeBoardroom, cleanLook, shuffleLook, lookKind } from './boardroom.js';
   try{
-    let look = null; try{ look = JSON.parse(localStorage.getItem('upbyere-look') || 'null'); }catch(e){}
-    if(!look){ look = randomLook(); try{ localStorage.setItem('upbyere-look', JSON.stringify(look)); }catch(e){} }
+    // who you are: picked by the shuffle on the name card (the first time you come, it shuffles once for you)
+    let look = null, gender = null;
+    try{ look = JSON.parse(localStorage.getItem('upbyere-look') || 'null'); gender = localStorage.getItem('upbyere-gender'); }catch(e){}
+    if(!look || (gender !== 'man' && gender !== 'woman')){ const s = shuffleLook(); look = s.look; gender = s.gender; }
     window.myLook = cleanLook(look); window.cleanLook = cleanLook;
-    try{ localStorage.setItem('upbyere-look', JSON.stringify(window.myLook)); }catch(e){} // keeps any new outfit details
-    // the outfit preview on the name card
+    try{ localStorage.setItem('upbyere-look', JSON.stringify(window.myLook)); localStorage.setItem('upbyere-gender', gender); }catch(e){} // keeps any new outfit details
+    // the preview on the name card, and the shuffle
     (async () => {
       try{
         const THREE = await import('three'), C = await import('./characters.js');
         const box = document.getElementById('lookBox'), preview = await C.makeLookPreview(THREE, document.getElementById('lookCanvas'));
-        const gender = () => localStorage.getItem('upbyere-gender');
-        const show = () => { const g = gender(); box.hidden = !g; if(g) preview.set(g, window.myLook); };
+        const NOTES = { work: 'This is you in the meeting', casual: 'Dressed down today. This is you in the meeting',
+          santa: '🎅 Ho ho ho! Santa. Keep him, or shuffle on.', elf: "🧝 One of Santa's elves! Keep it, or shuffle on.",
+          bard: '🪶 Shakespeare himself! Very rare. Keep him, or shuffle on.' };
+        const note = box.querySelector('.lookSide small');
+        const show = () => { box.hidden = false; preview.set(localStorage.getItem('upbyere-gender') === 'woman' ? 'woman' : 'man', window.myLook); if(note) note.textContent = NOTES[lookKind(window.myLook)] || NOTES.work; };
         window.refreshLookPreview = show; show();
         document.getElementById('lookShuffle').onclick = e => {
           e.stopPropagation();
-          // in December, keep shuffling (20 times or more) and Santa might turn up
-          let n = 0; try{ n = (+localStorage.getItem('upbyere-shuffles') || 0) + 1; localStorage.setItem('upbyere-shuffles', n); }catch(err){}
-          const lucky = santaSeason() && n >= 20 && Math.random() < .2, was = window.myLook && window.myLook.costume;
-          const costume = lucky ? (COSTUMES.filter(c => c !== was)[Math.floor(Math.random() * (COSTUMES.length - (was ? 1 : 0)))] || 'santa') : null;
-          window.myLook = cleanLook(costume ? costumeLook(costume) : randomLook());
-          const note = box.querySelector('.lookSide small');
-          if(note) note.textContent = costume === 'santa' ? '🎅 Ho ho ho! Santa. Keep him, or shuffle on.' : costume === 'elf' ? "🧝 One of Santa's elves! Keep it, or shuffle on." : 'This is you in the meeting';
-          try{ localStorage.setItem('upbyere-look', JSON.stringify(window.myLook)); }catch(err){}
+          const s = shuffleLook(lookKind(window.myLook));
+          window.myLook = cleanLook(s.look);
+          try{ localStorage.setItem('upbyere-gender', s.gender); localStorage.setItem('upbyere-look', JSON.stringify(window.myLook)); }catch(err){}
           show(); window.lookChanged && window.lookChanged();
         };
       }catch(e){ console.warn('No outfit preview', e); }
