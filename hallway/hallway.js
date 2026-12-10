@@ -19,17 +19,15 @@ window.UPBYERE_HALLWAY = {
     'scenes/farm-animals.jpg',
     'scenes/dogs-playing-poker.webp',
   ],
-  // rooms: the preset offices, offered when you pick a room. The first is where you go by default.
-  //   scene: the picture it starts on (a file from the scenes folder); plaque: the name by the door.
-  //   These are the only rooms: one per person. A link to any other name opens the first one.
+  // rooms: there's one meeting room, the boardroom. Everyone who comes in ends up there, and a link to any other name
+  //   (the old offices, like #joshs-office) opens it too. For a private chat, two people can go into a toilet cubicle.
+  //   name: the room's key (kept as Ross' Office so its toilet drawings, Employee of the Month and spray tags stay);
+  //   label: what everyone sees; plaque: the name by the door; scene: the picture it starts on (from the scenes folder).
   rooms: [
-    { name: "Ross' Office", plaque: 'Ross Popejoy', scene: 'dogs-playing-poker.webp' },
-    { name: "Josh's Office", plaque: 'Josh', scene: 'poker-sympathy.jpg' },
-    { name: "Ioan's Office", plaque: 'Ioan', scene: 'a-friend-in-need.jpg' },
-    { name: "Charlotte's Office", plaque: 'Charlotte', scene: 'poker-game-1894.jpg' },
+    { name: "Ross' Office", label: 'The Boardroom', plaque: 'The Boardroom', scene: 'dogs-playing-poker.webp' },
   ],
   // nameplate: the small line on the plaque by the door (the big line is the room's plaque name).
-  nameplate: { small: 'Office of' },
+  nameplate: { small: 'Meeting room' },
   // knocks: one of these plays each time someone clicks the door (and is what the room hears).
   knocks: ['sounds/knock-1.wav', 'sounds/knock-2.wav', 'sounds/knock-3.wav', 'sounds/knock-4.wav', 'sounds/knock-5.wav'],
   // retro: the 32-bit console look (chunky pixels, wobbly polygons, dithered colours). false for smooth 3D.

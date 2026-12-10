@@ -91,7 +91,11 @@ CONTROLLERS, VR AND HEAD CONTROL
   In the boardroom your character's head follows where you look, on everyone else's screen.
   Phone VR (boardroom): on phones there's a VR button. It goes full screen with a picture for each eye, for the
   slot-in phone headsets, and you look about by moving your head. Tap to re-centre; ✕ to come out.
-  The name card shows a 3D preview of you in your outfit; Shuffle outfit until you like it.
+  The name card shows a 3D preview of who you'll be; 🎲 Shuffle until you like it. The shuffle picks everything (there's
+  no man or woman button): mostly men and women in work clothes, now and then someone dressed down in their own clothes
+  (casual) or Santa (any time of year), and very rarely Shakespeare, the bronze statue from the street, ruff, cloak and
+  all, with your face in bronze too. The odds are SHUFFLE_ODDS in boardroom.js (2% Shakespeare, 8% Santa, 10% casual).
+  First-time visitors get one shuffle automatically. Lost property hats and costumes still work on top.
 
 THE BOARDROOM (the meeting room in 3D)
   boardroom.js and characters.js. In a call, the Boardroom view (the default) puts everyone round a big table in a
@@ -120,15 +124,17 @@ THE BOARDROOM (the meeting room in 3D)
   to look at them, double-click to go back. Talk for over 25 seconds and your character gets up and paces about.
   Whoever shares their screen goes and presents beside the projector screen. The projector is drawn at full
   resolution (the rest of the room is low-res and dithered), so shared screens stay sharp; click it to see the
-  share full screen, with a Back to the boardroom button. Everyone picks man or woman with their name; outfits are
-  random per person and kept in their browser (clear 'upbyere-look' for a new one).
+  share full screen, with a Back to the boardroom button. Who you are comes from the shuffle on the name card, and is
+  kept in your browser ('upbyere-gender' and 'upbyere-look').
   If the models can't load, it falls back to simpler built-in characters. The Scene and Grid views are still there.
 
-OFFICES
-  Pick a room on the hallway name card (click the room name) or the join form: Ross' Office (the default),
-  Josh's Office, Ioan's Office or Charlotte's Office. One room per person: there are no other rooms. Each office starts on its own
-  Coolidge dogs painting, and the plaque by the door shows whose office it is. Links look like #joshs-office.
-  Change the list, plaques and paintings in rooms in hallway/hallway.js. Coolidge's paintings are public domain.
+THE BOARDROOM (one room)
+  There's just one meeting room, The Boardroom, so there's no room to pick: everyone who comes in ends up there, and
+  old links to the offices (#joshs-office and so on) open it too. For a private meeting, two people can go into a
+  toilet cubicle (its own little room for two, as before).
+  Behind the scenes it keeps the key of the old first office (Ross' Office), so its toilet wall drawings, Employee of
+  the Month and street spray tags carry on. The room's label, plaque and painting are in hallway/hallway.js; add more
+  rooms there and the picker comes back. Coolidge's paintings are public domain.
 
 MOVING THE PICTURE, CARTOON FACES, SNAPSHOTS
   Move picture (in the call's menu): drag the background about, scroll or pinch to zoom, double-click to go
