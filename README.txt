@@ -137,12 +137,12 @@ THE BOARDROOM (one room)
   rooms there and the picker comes back. Coolidge's paintings are public domain.
 
 THE GALLERY (in the office)
-  Hangs the case studies your homepage features (in its order), read live from the website by functions/website.js
-  (?list=featured, cached a few hours). Only their videos and big pictures go up (at least 1500 px on the long side
-  and 800 on the short): nothing with 'logo' in its name or alt text, nothing see-through, and no flat logo-like
-  graphics (one colour filling most of it). One piece from each case study in turn until the back and left walls are
-  full; no text on the walls. Click a piece to see it big, with its project's name and a link. Tune it in lobby.js
-  (BIG and fitForWall). Change what's featured on the homepage and the gallery follows.
+  The two newest projects on the website's Projects page, a wall each (the newest on the back wall), read live by
+  functions/website.js (cached a few hours). Each wall starts with the project's name, then its videos, then its big
+  pictures in page order until the wall is full. Left out: client logos and small page details: pictures under 1500 px
+  on the long side or 800 on the short, anything with 'logo' in its name or alt text, anything see-through, and flat
+  logo-like graphics (one colour filling most of it). No paragraphs of text. Click a piece to see it big, with a link
+  to the project. Tune it in lobby.js (BIG and fitForWall).
 
 MOVING THE PICTURE, CARTOON FACES, SNAPSHOTS
   Move picture (in the call's menu): drag the background about, scroll or pinch to zoom, double-click to go

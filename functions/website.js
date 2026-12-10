@@ -4,7 +4,6 @@
 // for a few hours, so a new project on the website turns up in the office on its own.
 //
 //   GET /website?list=projects       -> { projects: [{ slug, title, tags, thumb }] }   (in the order the Projects page shows them)
-//   GET /website?list=featured       -> { featured: [slug, ...] }  (the case studies the homepage links to, in its order)
 //   GET /website?page=red-nose-day-26 -> { slug, title, items: [{ t: 'img'|'video'|'h'|'p', ... }] }
 //
 // Only pages on SITE are read. No storage needed (this lives outside /api on purpose).
@@ -14,14 +13,13 @@ const TTL = 60 * 60 * 4; // seconds
 export async function onRequestGet({ request, waitUntil }) {
   const url = new URL(request.url);
   const list = url.searchParams.get('list'), page = (url.searchParams.get('page') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80);
-  if (!list && !page) return json({ error: 'say which: ?list=projects, ?list=featured or ?page=slug' }, 400);
-  const which = list === 'featured' ? 'featured' : 'projects';
-  const cache = caches.default, key = new Request(url.origin + '/website?' + (list ? 'list=' + which : 'page=' + page) + '&v=4');
+  if (!list && !page) return json({ error: 'say which: ?list=projects or ?page=slug' }, 400);
+  const cache = caches.default, key = new Request(url.origin + '/website?' + (list ? 'list=projects' : 'page=' + page) + '&v=4');
   const hit = await cache.match(key); if (hit) return hit;
   let body;
   try {
-    const parsed = await read(SITE + '/' + (list ? (which === 'featured' ? '' : 'projects') : page));
-    body = list ? (which === 'featured' ? { featured: featuredList(parsed) } : { projects: projectList(parsed) }) : { slug: page, title: parsed.title, items: pageItems(parsed) };
+    const parsed = await read(SITE + '/' + (list ? 'projects' : page));
+    body = list ? { projects: projectList(parsed) } : { slug: page, title: parsed.title, items: pageItems(parsed) };
   } catch (e) { return json({ error: 'could not read the website', detail: String(e && e.message || e) }, 502); }
   const res = json(body, 200, { 'cache-control': `public, max-age=${TTL}` });
   waitUntil(cache.put(key, res.clone()));
@@ -92,13 +90,6 @@ function projectList(page) {
     }
   }
   return list.filter(p => p.title || p.thumb);
-}
-
-/* the homepage: the case studies it features, in the order it shows them */
-function featuredList(page) {
-  const out = [];
-  for (const b of page.blocks) for (const l of b.links) if (l && !['projects', 'our-people', 'how', 'why', 'contact', 'who', 'work', 'spotlight', 'opportunities', 'cart'].includes(l) && !out.includes(l)) out.push(l);
-  return out;
 }
 
 /* a project (or about) page, in reading order: pictures, videos, headings and paragraphs */
