@@ -28,6 +28,10 @@ window.UPBYERE_HALLWAY = {
   ],
   // nameplate: the small line on the plaque by the door (the big line is the room's plaque name).
   nameplate: { small: 'Meeting room' },
+  // gallery: the projects in the office gallery, by their web address on the website (happyendingagency.co.uk/...):
+  //   the first on the back wall, the second on the left-hand wall, the third on the right-hand wall. Each wall gets the
+  //   project's name, then its videos, then its big pictures. Leave it empty for the newest three on the Projects page.
+  gallery: ['red-nose-day-26', 'bbc-cricket', 'red-bull-london'],
   // knocks: one of these plays each time someone clicks the door (and is what the room hears).
   knocks: ['sounds/knock-1.wav', 'sounds/knock-2.wav', 'sounds/knock-3.wav', 'sounds/knock-4.wav', 'sounds/knock-5.wav'],
   // retro: the 32-bit console look (chunky pixels, wobbly polygons, dithered colours). false for smooth 3D.

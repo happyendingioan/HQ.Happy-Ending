@@ -11,7 +11,7 @@ import { viewPane } from './views.js';
                                               glass double doors out to the street
     the office       x 4.2..20.3,  z 0..14.3  in through the gap in the long partition: the big desk off the right-hand
                                               wall, cabinets and printers, the breakout area under the windows, the sofa
-    the gallery      x -7.7..7.2,  z 11.5..23.9  off the top of the office: two projects from the website, four pillars
+    the gallery      x -7.7..7.2,  z 11.5..23.9  off the top of the office: three projects from the website, four pillars
     the kitchen      x 13.3..20.3, z -6..0    behind the office's front wall (hallgame.js builds it)
     the toilets      x 20.3..26.8, z 0..7.2   through the right-hand wall (hallgame.js)
     the crawlway     behind the little door in the right-hand wall, by the cabinets (low: crouch to get in)
@@ -665,8 +665,10 @@ export function buildOffice(ctx){
   // runs of wall to hang one project's pictures on, in reading order (left to right as you face the wall)
   function galleryRuns(i){
     const zb = GALLERY.z1 - T / 2 - .02, xl = GALLERY.x0 + T / 2 + .02;
+    const xr = GALLERY.x1 - T / 2 - .02;
     return i === 0 ? [{ from: [GALLERY.x1 - .5, zb], to: [GALLERY.x0 + .5, zb], ry: Math.PI }]          // the back wall, facing you as you come in
-                   : [{ from: [xl, GALLERY.z1 - .5], to: [xl, GALLERY.z0 + .5], ry: Math.PI / 2 }];      // the left-hand wall
+         : i === 1 ? [{ from: [xl, GALLERY.z1 - .5], to: [xl, GALLERY.z0 + .5], ry: Math.PI / 2 }]       // the left-hand wall
+                   : [{ from: [xr, GALLERY.z1 - .9], to: [xr, OFFICE.z1 + .4], ry: -Math.PI / 2 }];       // the right-hand wall (clear of the plant in the corner)
   }
   // how far into the gallery you are, 0 (outside) to 1 (well in): for its music
   const galleryAmount = (x, z) => x > GALLERY.x1 + .5 ? 0 : Math.max(0, Math.min(1, (z - 12.2) / 3));

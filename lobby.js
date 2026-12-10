@@ -159,8 +159,9 @@ export function makeLobby(ctx){
     openOv(`<div class="wbl">${list.map((p, i) => `<a href="${SITE}/${esc(p.slug)}" target="_blank" rel="noopener" style="--r:${((i * 37) % 7 - 3) * .6}deg"><div style="background-image:url('${esc(sized(p.thumb, 500) || p.banner)}')"></div><span>${esc(p.title)}</span></a>`).join('')}</div>`);
   }
 
-  /* ---------- the gallery: the two newest projects, a wall each: their videos and big pictures ---------- */
-  // The newest on the back wall, the one before on the left wall. Each wall starts with the project's name, then its
+  /* ---------- the gallery: three projects, a wall each: their videos and big pictures ---------- */
+  // The projects are picked in hallway/hallway.js (gallery: [...]): back wall, left wall, right wall (the newest three on
+  // the Projects page if none are picked). Each wall starts with the project's name, then its
   // videos, then its big pictures (in page order) until the wall is full. Left out: client logos and small page details
   // (anything small, with 'logo' in its name, see-through, or mostly one flat colour). Click one for its project.
   const G = office.galleryGroup, pickables = [office.brochure, office.glassDoors];
@@ -203,7 +204,7 @@ export function makeLobby(ctx){
   }
   async function hangGallery(list){
     let pieces = 0;
-    for(const [n, proj] of list.slice(0, 2).entries()){
+    for(const [n, proj] of list.slice(0, 3).entries()){
       const runs = office.galleryRuns(n), its = (proj.page && proj.page.items) || [], maxMedia = touchFirst ? 5 : 9;
       const todo = [...its.filter(i => i.t === 'video' && (i.hls || i.poster)), ...its.filter(BIG)];
       let r = 0, s = .2, media = 0;
@@ -217,7 +218,7 @@ export function makeLobby(ctx){
         return g;
       };
       // the project's name first (so you know whose wall it is)
-      { const v = vinyl([{ h: true, text: proj.title }, ...(proj.tags ? [{ text: proj.tags }] : []), ...(n === 0 ? [{ text: 'LATEST', col: '#c99a00' }] : [])], 2.2, { head: 110 });
+      { const v = vinyl([{ h: true, text: proj.title }, ...(proj.tags ? [{ text: proj.tags }] : []), ...(projects[0] && proj.slug === projects[0].slug ? [{ text: 'LATEST', col: '#c99a00' }] : [])], 2.2, { head: 110 });
         const g = place(v.w, v.h, 2.25 - v.h / 2); if(g){ g.add(new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat)); tag(g, { kind: 'words', lines: [{ h: true, text: proj.title }, { text: proj.tags || '' }], project: proj }); } }
       // then its videos and big pictures, checked a few at a time
       while(todo.length && media < maxMedia){
@@ -242,8 +243,9 @@ export function makeLobby(ctx){
     return pieces;
   }
   const galleryReady = site.then(async list => {
-    const top = list.slice(0, 2);
-    await Promise.all(top.map(async p => { p.page = await page(p.slug); }));
+    const picked = ((window.UPBYERE_HALLWAY || {}).gallery || []).filter(Boolean).slice(0, 3);
+    const top = picked.length ? picked.map(sl => list.find(p => p.slug === sl) || { slug: sl, title: '', tags: '' }) : list.slice(0, 3);
+    await Promise.all(top.map(async p => { p.page = await page(p.slug); if(!p.title && p.page) p.title = (p.page.title || '').split(/ [—–|-] /)[0]; }));
     const n = top.length ? await hangGallery(top) : 0;
     if(!top.length){ const v = vinyl([{ h: true, text: 'New work' }, { text: 'Coming soon.' }], 2.2); const m = new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat); const R = office.galleryRuns(0)[0]; m.position.set((R.from[0] + R.to[0]) / 2, 1.8, R.from[1] - .035); m.rotation.y = R.ry; G.add(m); }
     const fg = office.merge(frameParts); if(fg){ fg.computeBoundingSphere(); G.add(new THREE.Mesh(fg, frameMat)); }
