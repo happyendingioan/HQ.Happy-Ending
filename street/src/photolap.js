@@ -1,10 +1,12 @@
 // The photo lap (Dec 2026, the user's own photos of New Inn Yard and round the block), on top of detail.js:
-// the real shop fronts as perspective-corrected photos on their walls (Tesco, Tonkotsu/Weekday, ustwo...), Shakespeare
+// the fronts seen in the photos modelled bay by bay in detail.js's way (Tesco, Tonkotsu and Weekday, ustwo, the
+// telephone exchange, the New Inn St warehouse, The Box Office) with the shops' real signs painted here, Shakespeare
 // on his bench by the Santander dock, Sheffield stands, café tables, bins, bollards, Victorian lamps, the painted
 // passage under the railway on Bateman's Row, and every billboard dressed with a picture you can swap
-// (street/billboards/). Placed by street/tools/lap_build.py ('lap', 'photo', 'passwalls'); parked cars are traffic.js's.
+// (street/billboards/). Placed by street/tools/lap_build.py ('lap', 'passwalls'); parked cars are traffic.js's.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { gen } from './survey.js';
 
 const merge = (...gs) => mergeGeometries(gs, false);
 let seed = 977;
@@ -15,19 +17,60 @@ function ctex(c, repeat = true) {
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
 
-// before the buildings are laid out: photo walls replace detail.js's bay-by-bay faces where they cover them
-export function prepLap(S, DETAIL, BILLBOARDS) {
-  BILLBOARDS.length = 0;
-  const byId = new Map(); for (const b of S.buildings) byId.set(b.id, b);
-  for (const w of S.photo || []) {
-    const d = DETAIL[w.id];
-    if (d) for (const i of w.edges) delete d.faces[i];
-    if (w.full) { if (d) d.t = w.h - 0.9; else { const b = byId.get(w.id); if (b) b.t = w.h - 0.9; } }
+// before the buildings are laid out: the fronts from the photos go into detail.js's DETAIL, signs and all
+export function prepLap(S, DETAIL, BILLBOARDS, SIGNS) {
+  BILLBOARDS.length = 0; SIGNS.length = 0;
+  for (const [id, spec] of Object.entries(FRONTS)) {
+    const d = (DETAIL[id] ||= { faces: {} });
+    if (spec.t) d.t = spec.t; if (spec.s) d.s = spec.s;
+    for (const [i, f] of Object.entries(spec.faces)) d.faces[i] = typeof f === 'function' ? f(d.faces[i]) : f;
   }
 }
 
+// ------------------------------------------------------------------ the fronts in the photos, bay by bay
+// (u in metres from the left end as you face the wall; heights in metres; shop signs are SIGN_ART below)
+const BLACKF = '#17181a';
+const grid = (cols, rows, frame, o = {}) => ({ k: 'win', cols, rows, frame, ...o });
+const tags = (L, y = 0.7, step = 3) => Array.from({ length: Math.max(1, Math.floor(L / step)) }, (_, i) => ({ k: 'atlas', cell: i % 2 ? 'tag2' : 'tag1', u0: 0.4 + i * step, u1: 2.2 + i * step, y0: y + (i % 2) * 0.3, y1: y + 1.5 + (i % 3) * 0.3, out: 0.03 }));
+// Tesco Express: near-black brick, the shop windows wrapped in food pictures, the blue-and-white fascia over them,
+// a square sign out on the corner, three floors of flats above (photos 4-6)
+function tescoFront(L, corner) {   // corner: 'left' or 'right', where the High St / New Inn Yard corner is
+  const open = [], extras = [], atC = (u) => (corner === 'left' ? u : L - u);
+  for (let u = 0.6; u + 3.2 <= L - 0.3; u += 3.9) open.push({ u0: u, u1: u + 3.4, y0: 0.35, y1: 3.45, d: 0.14, shop: 1, parts: [{ y1: 2.55, k: 'atlas', cell: (u | 0) % 2 ? 'produce' : 'produce2' }, { y1: 3.45, k: 'frost' }] });
+  for (let f = 0; f < 4; f++) { const y0 = 5.3 + f * 3.0; for (let u = 1.5; u < L - 0.8; u += 2.9) open.push({ u0: u - 0.55, u1: u + 0.55, y0, y1: y0 + 1.8, d: 0.16, sill: 1, parts: [{ y1: y0 + 1.8, ...grid(2, 2, '#55595d', { split: 0.5 }) }] }); }
+  const f0 = Math.min(atC(0.25), atC(7.4)), f1 = Math.max(atC(0.25), atC(7.4));
+  extras.push({ k: 'sign', art: 'tesco', u0: f0, u1: f1, y0: 3.55, y1: 4.35, out: 0.22, lit: 1 });
+  extras.push({ k: 'box', u0: 0, u1: L, y0: 4.45, y1: 4.75, out: 0.3, color: '#2c2d30' }, { k: 'coping', color: '#2a2b2e' });
+  extras.push({ k: 'psign', art: 'tescosq', u: atC(0.35), y0: 4.85, y1: 5.65, w: 0.8, lit: 1 });
+  return { L, mat: 'b_black', open, extras };
+}
+// Tonkotsu and Weekday's block: long grey-brown slip bricks, deep black windows (detail.js's slipBrick), its signs
+const withSigns = (signs, drop) => (f) => f ? { ...f, extras: [...f.extras.filter((e) => !(drop && e.k === 'blade')), ...signs] } : f;
+const slip = (L, signs) => {
+  const open = [];
+  for (let u = 0.6; u + 3.6 <= L; u += 4.4) open.push({ u0: u, u1: u + 3.6, y0: 0.15, y1: 4.1, d: 0.45, shop: 1, parts: [{ y1: 4.1, ...grid(2, 2, '#141516', { split: 0.75 }) }] });
+  for (let f = 0; f < 3; f++) { const y0 = 5.2 + f * 3.3; for (let u = 0.9; u + 2.4 <= L; u += 3.3) open.push({ u0: u, u1: u + 2.3, y0, y1: y0 + 2.4, d: 0.38, parts: [{ y1: y0 + 2.4, ...grid(2, 1, '#141516', { split: 0.8 }) }] }); }
+  return { L, mat: 'b_slip', open, extras: [{ k: 'coping', color: '#6e675d' }, ...signs] };
+};
+const FRONTS = {
+  164599242: { t: 16.0, s: 'darkbrick', faces: { 2: tescoFront(25.2, 'left'), 1: tescoFront(18.2, 'right') } },   // Tesco Express
+  164600034: { faces: {
+    0: withSigns([{ k: 'psign', art: 'tonkotsu', u: 0.3, y0: 5.0, y1: 5.8, w: 0.75 }, { k: 'psign', art: 'ramenbar', u: 10.6, y0: 5.4, y1: 8.6, w: 0.62 },
+      { k: 'psign', art: 'weekday', u: 23.3, y0: 4.6, y1: 7.6, w: 0.62 }], true),
+    3: withSigns([{ k: 'psign', art: 'tonkotsu', u: 25.1, y0: 5.0, y1: 5.8, w: 0.75 }]),
+    1: slip(25.4, [{ k: 'psign', art: 'weekday', u: 0.4, y0: 4.6, y1: 7.6, w: 0.62 }, { k: 'psign', art: 'weekday', u: 9.2, y0: 4.6, y1: 7.6, w: 0.62 },
+      { k: 'sign', art: 'weekdayf', u0: 1.0, u1: 8.4, y0: 4.25, y1: 4.75, out: 0.5 }]),
+  } },
+  164470296: { faces: { 1: (f) => f && { ...f, extras: [...f.extras, { k: 'sign', art: 'ustwo', u0: 0.15, u1: 4.55, y0: 3.75, y1: 4.15, out: 0.35, back: '#111' }] } } },   // ustwo's canopy
+  164241807: { t: 16.5, faces: { 5: gen(14.8, { m: 'brown', g: 4.4, f: 4, h: 3.0, w: 'curt', fr: '#8a5a34', gf: 'ggg', top: 'none',   // The Box Office: timber-framed glass
+    x: [{ k: 'sign', art: 'boxoffice', u0: 9.6, u1: 11.2, y0: 2.4, y1: 3.4, out: 0.3, back: '#141516' }] }) } },
+  164243088: { faces: { 0: (() => { const f = gen(30.2, { m: 'stock', g: 4.6, f: 2, h: 3.5, w: 'steel', fr: '#2a2c2f', ar: 1, gf: 'wwdwwwdww', band: '#d8d2c4', top: 'cornice' });   // the warehouse on New Inn St (photo 21)
+    f.zones.push({ u0: 0, u1: 30.2, y0: 0, y1: 1.5, mat: 'b_blackpaint' }); return f; })() } },
+  164472103: { faces: { 1: (() => { const f = gen(40.3, { m: 'stock', g: 4.2, f: 3, h: 3.2, w: 'case', fr: '#e9e8e3', gf: 'wwwwwwrrw', top: 'cornice', x: [...tags(40.3, 0.6, 2.6), ...tags(9, 4.6, 2.2).map((e) => ({ ...e, u0: e.u0 + 30.5, u1: e.u1 + 30.5 }))] });   // the telephone exchange, its graffiti'd south end (photo 8)
+    return f; })() } },
+};
 export function buildLap(S, X) {
-  const { add, std, mats, finish, Quads, PAVE, onRoad, addSolidCircle, addSolidPoly, addSolidLine, lamps, NIGHT, root, BILLBOARDS, adsTexture } = X;
+  const { add, std, mats, finish, Quads, PAVE, onRoad, addSolidCircle, addSolidPoly, addSolidLine, lamps, NIGHT, root, BILLBOARDS, SIGNS, adsTexture } = X;
   const base = S.__base || '';
   const loader = new THREE.TextureLoader();
   const C = (g, col) => finish(g, col);
@@ -247,24 +290,23 @@ export function buildLap(S, X) {
     }
   }
 
-  // ---------------------------------------------------------------- photo walls (the user's own photos, rectified in tools/photowalls.py)
-  for (const w of S.photo || []) {
-    const map = loader.load(new URL(`photo/${w.n}.jpg`, base).href); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0 });
-    if (w.e) {
-      const em = loader.load(new URL(`photo/${w.n}_e.jpg`, base).href); em.colorSpace = THREE.SRGBColorSpace;
-      mat.emissiveMap = em; mat.emissive.set(0xffffff);
-      mat.onBeforeCompile = (sh) => { sh.uniforms.uLit = NIGHT.uLit; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLit;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= uLit * 0.85;'); };
-      mat.customProgramCacheKey = () => 'photowall_lit';
+  // ---------------------------------------------------------------- the shops' own signs (drawn by SIGN_ART)
+  const signCache = new Map();
+  for (const sg of SIGNS) {
+    const key = sg.art + ':' + sg.w.toFixed(1) + 'x' + sg.h.toFixed(1);
+    let mat = signCache.get(key);
+    if (!mat) {
+      const PX = 160, c = canvas(Math.max(32, Math.round(sg.w * PX)), Math.max(32, Math.round(sg.h * PX))), g = c.getContext('2d');
+      (SIGN_ART[sg.art] || SIGN_ART.blank)(g, c.width, c.height);
+      const t = ctex(c, false);
+      mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55 });
+      if (sg.lit) { mat.emissiveMap = t; mat.emissive.set(0xffffff); mat.onBeforeCompile = (sh) => { sh.uniforms.uLit = NIGHT.uLit; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLit;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 0.08 + uLit * 0.75;'); }; mat.customProgramCacheKey = () => 'litsign'; }
+      signCache.set(key, mat);
     }
-    const [ax, az] = w.a, [bx, bz] = w.b, o = w.edges && w.edges.length ? 0.05 : 0.16, y0 = PAVE;   // (standing proud of the bays when it only covers part of a face)
-    const g = new THREE.BufferGeometry();
-    const A = [ax + w.nx * o, az + w.nz * o], Bp = [bx + w.nx * o, bz + w.nz * o];
-    g.setAttribute('position', new THREE.Float32BufferAttribute([A[0], y0, A[1], Bp[0], y0, Bp[1], Bp[0], y0 + w.h, Bp[1], A[0], y0, A[1], Bp[0], y0 + w.h, Bp[1], A[0], y0 + w.h, A[1]], 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
-    g.computeVertexNormals();
-    // a is the left end seen from the street (tools/photowalls.py), so this winding already faces out
-    const m = new THREE.Mesh(g, mat); m.name = 'Photo_facade_' + w.n; m.receiveShadow = true; root.add(m);
+    const [A, B, Cc, Dd] = sg.pts, g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([...A, ...B, ...Cc, ...A, ...Cc, ...Dd], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat); m.name = 'Sign_' + sg.art; m.receiveShadow = true; root.add(m);
   }
 
   // ---------------------------------------------------------------- Bateman's Row under the railway: the painted passage walls
@@ -396,3 +438,45 @@ export function makeShakespeare(S, kits, makePerson, scene, PAVE) {
   extra.traverse((o) => { if (o.isMesh) o.castShadow = true; }); scene.add(extra);
   return { root, bench, extra, pose };
 }
+
+// ------------------------------------------------------------------ the shops' signs, painted from the photos
+const SIGN_ART = {
+  blank: (g, w, h) => { g.fillStyle = '#222'; g.fillRect(0, 0, w, h); },
+  tesco: (g, w, h) => {   // white fascia, blue ends; TESCO in red over its blue dashes, "express" in blue
+    g.fillStyle = '#f7f7f4'; g.fillRect(0, 0, w, h);
+    const e = Math.min(w * 0.08, h * 1.1); g.fillStyle = '#0a4ea2'; g.fillRect(0, 0, e, h); g.fillRect(w - e, 0, e, h);
+    const x0 = e + h * 0.35, H = h * 0.5;
+    g.fillStyle = '#e3171f'; g.font = `900 ${H}px "Arial Black", Arial, sans-serif`; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    const tw = g.measureText('TESCO').width; g.fillText('TESCO', x0, h * 0.62);
+    g.fillStyle = '#0a4ea2'; for (let i = 0; i < 5; i++) g.fillRect(x0 + i * tw / 5 + tw * 0.02, h * 0.72, tw / 5 * 0.7, h * 0.07);
+    g.font = `italic 700 ${H * 0.95}px Georgia, "Times New Roman", serif`; g.fillText('express', x0 + tw + h * 0.25, h * 0.62);
+  },
+  tescosq: (g, w, h) => {
+    g.fillStyle = '#f7f7f4'; g.fillRect(0, 0, w, h); g.strokeStyle = '#0a4ea2'; g.lineWidth = w * 0.04; g.strokeRect(w * 0.02, h * 0.02, w * 0.96, h * 0.96);
+    g.textAlign = 'center'; g.fillStyle = '#e3171f'; g.font = `900 ${h * 0.26}px "Arial Black", Arial, sans-serif`; g.fillText('TESCO', w / 2, h * 0.42);
+    const tw = w * 0.62; g.fillStyle = '#0a4ea2'; for (let i = 0; i < 5; i++) g.fillRect(w / 2 - tw / 2 + i * tw / 5, h * 0.5, tw / 5 * 0.7, h * 0.05);
+    g.font = `italic 700 ${h * 0.22}px Georgia, serif`; g.fillText('express', w / 2, h * 0.8);
+  },
+  ramenbar: (g, w, h) => {   // Tonkotsu's long navy banner: a gold mark, RAMEN BAR down it
+    g.fillStyle = '#1e2c55'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#e9b84a'; g.lineWidth = w * 0.06; const s = w * 0.5, cx = w / 2, cy = w * 0.55;
+    g.strokeRect(cx - s / 2, cy - s / 2, s, s); g.beginPath(); g.moveTo(cx - s * 0.3, cy); g.lineTo(cx + s * 0.3, cy); g.moveTo(cx, cy - s * 0.3); g.lineTo(cx, cy + s * 0.3); g.stroke();
+    g.fillStyle = '#f3efe4'; g.textAlign = 'center'; g.font = `700 ${w * 0.32}px Oswald, "Arial Narrow", Arial, sans-serif`;
+    const L = 'RAMEN BAR'.split(''); L.forEach((ch, i) => g.fillText(ch, w / 2, w * 1.25 + i * (h - w * 1.35) / L.length));
+  },
+  tonkotsu: (g, w, h) => {   // the black hanging square with the gold mark
+    g.fillStyle = '#111214'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#e9b84a'; g.lineWidth = w * 0.05; const s = w * 0.5, cx = w / 2, cy = h * 0.42;
+    g.beginPath(); g.moveTo(cx - s / 2, cy); g.lineTo(cx + s / 2, cy); g.arc(cx, cy, s / 2, 0, Math.PI); g.stroke();
+    for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(cx + i * s * 0.2, cy - s * 0.12); g.quadraticCurveTo(cx + i * s * 0.2 + s * 0.08, cy - s * 0.3, cx + i * s * 0.2, cy - s * 0.45); g.stroke(); }
+    g.fillStyle = '#e9b84a'; g.textAlign = 'center'; g.font = `700 ${h * 0.14}px Oswald, "Arial Narrow", Arial, sans-serif`; g.fillText('TONKOTSU', w / 2, h * 0.86);
+  },
+  weekday: (g, w, h) => {   // Weekday's tall dark green blade, the name running up it in mint
+    g.fillStyle = '#123d33'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2b6b58'; g.lineWidth = w * 0.04; g.strokeRect(w * 0.03, w * 0.03, w * 0.94, h - w * 0.06);
+    g.save(); g.translate(w * 0.5, h * 0.5); g.rotate(-Math.PI / 2); g.fillStyle = '#7fe6c0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `700 ${w * 0.62}px Oswald, "Arial Narrow", Arial, sans-serif`; g.fillText('WEEKDAY', 0, 0); g.restore();
+  },
+  weekdayf: (g, w, h) => { g.fillStyle = '#123d33'; g.fillRect(0, 0, w, h); g.fillStyle = '#7fe6c0'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${h * 0.62}px Oswald, "Arial Narrow", Arial, sans-serif`; g.fillText('WEEKDAY', w / 2, h * 0.54); },
+  ustwo: (g, w, h) => { g.fillStyle = '#121212'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2f2f2'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = `600 ${h * 0.42}px Arial, sans-serif`; g.fillText('USTWO', w * 0.05, h * 0.52); g.font = `400 ${h * 0.3}px Arial, sans-serif`; g.textAlign = 'right'; g.fillText('154-158 SHOREDITCH HIGH STREET', w * 0.96, h * 0.52); },
+  boxoffice: (g, w, h) => { g.fillStyle = '#16181a'; g.fillRect(0, 0, w, h); g.fillStyle = '#ece8dc'; g.textAlign = 'center'; g.font = `italic 400 ${h * 0.2}px Georgia, serif`; ['The', 'Box', 'Office'].forEach((t, i) => g.fillText(t, w / 2, h * (0.32 + i * 0.22))); },
+};

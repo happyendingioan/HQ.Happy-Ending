@@ -183,6 +183,8 @@ function muralTex() {
 
 // every billboard face drawn, for photolap.js to dress with a picture (the made-up poster until one is supplied)
 export const BILLBOARDS = [];
+// real shop signs (photolap.js paints them: Tesco, Weekday, Tonkotsu...), flat on a face or projecting from it
+export const SIGNS = [];
 export function adsTexture() { return adsTex(); }
 // made-up billboard posters: four bands of 1024 x 256
 const ADS = [0, 1, 2, 3].map((i) => [0, 1 - (i + 1) / 4, 1, 1 - i / 4]);
@@ -511,6 +513,16 @@ export function makeDetail(ctx) {
           quadN(qq, s > 0 ? pts : [pts[1], pts[0], pts[3], pts[2]].map((v, j) => [v[0], v[1], v[2], pts[j][3], pts[j][4]]), s > 0 ? R : R.map((v) => -v));
         }
         if (cell === 'round') { const c = P(e.u, yc, 0.25 + w / 2); addDisc(c, R, w / 2); }
+      } else if (e.k === 'sign') { // a shop's own fascia or panel, flat on the face (its picture: photolap.js)
+        const dd = e.out ?? 0.12;
+        boxF(e.u0, e.u1, e.y0, e.y1, 0, dd - 0.004, e.back || '#1c1d1f');
+        SIGNS.push({ art: e.art, w: e.u1 - e.u0, h: e.y1 - e.y0, lit: e.lit, n: N, pts: [P(e.u0, e.y0, dd), P(e.u1, e.y0, dd), P(e.u1, e.y1, dd), P(e.u0, e.y1, dd)] });
+      } else if (e.k === 'psign') { // a shop's sign sticking out on a bracket, painted both sides
+        const w = e.w ?? 0.8, d0 = 0.22, d1 = d0 + w, t = 0.035;
+        boxF(e.u - 0.025, e.u + 0.025, e.y1 - 0.02, e.y1 + 0.05, 0, d1 + 0.05, '#151515');
+        boxF(e.u - t, e.u + t, e.y0, e.y1, d0, d1, e.back || '#151515');
+        SIGNS.push({ art: e.art, w, h: e.y1 - e.y0, lit: e.lit, n: R, pts: [P(e.u + t + 0.003, e.y0, d1), P(e.u + t + 0.003, e.y0, d0), P(e.u + t + 0.003, e.y1, d0), P(e.u + t + 0.003, e.y1, d1)] });
+        SIGNS.push({ art: e.art, w, h: e.y1 - e.y0, lit: e.lit, n: R.map((v) => -v), pts: [P(e.u - t - 0.003, e.y0, d0), P(e.u - t - 0.003, e.y0, d1), P(e.u - t - 0.003, e.y1, d1), P(e.u - t - 0.003, e.y1, d0)] });
       } else if (e.k === 'billboard') { // a big poster panel up on legs, out from the face
         const [a, b2, c2, d2] = ADS[e.ad % ADS.length], dd = e.out ?? 0.4;
         // the poster itself is its own mesh (photolap.js), so its picture can be swapped from street/billboards/

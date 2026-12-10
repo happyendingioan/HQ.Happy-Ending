@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
-import { makeDetail, DETAIL, BILLBOARDS, adsTexture } from './detail.js';
+import { makeDetail, DETAIL, BILLBOARDS, SIGNS, adsTexture } from './detail.js';
 import { prepLap, buildLap } from './photolap.js';
 import { autoDetail } from './survey.js';
 
@@ -110,7 +110,7 @@ export class Grid {
 export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
   const root = new THREE.Group(); root.name = 'Shoreditch_EC2A';
   for (const b of S.buildings) if (!DETAIL[b.id]) { const a = autoDetail(b, S.fronts?.[b.id]); if (a) DETAIL[b.id] = a; } // (the rest of the map, from its old look)
-  prepLap(S, DETAIL, BILLBOARDS); // the photo lap's photo walls take over the faces they cover (photolap.js)
+  prepLap(S, DETAIL, BILLBOARDS, SIGNS); // the fronts from the photo lap, with the shops' real signs (photolap.js)
   for (const b of S.buildings) { const d = DETAIL[b.id]; if (!d) continue; if (d.t) b.t = d.t; if (d.s) b.s = d.s; b.shop = false; } // laid out from photos (detail.js)
   const mats = {}, buckets = new Map();
   const std = (key, o) => (mats[key] ||= Object.assign(new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0, vertexColors: true, ...o }), { name: key }));
@@ -441,7 +441,7 @@ export function buildWorld(S, { perObject = false, treeModels = false } = {}) {
     }
   });
 
-  buildLap(S, { add, std, mats, finish, Quads, PAVE, onRoad, addSolidCircle, addSolidPoly, addSolidLine, lamps, NIGHT, root, BILLBOARDS, adsTexture });
+  buildLap(S, { add, std, mats, finish, Quads, PAVE, onRoad, addSolidCircle, addSolidPoly, addSolidLine, lamps, NIGHT, root, BILLBOARDS, SIGNS, adsTexture });
   DET.flush();
   // ---------------- flush buckets
   const where = new Map(); // geometry -> its place in the merged mesh, for the breakables

@@ -289,11 +289,12 @@ OUT ON THE STREET (street/)
   the Mixamo-rigged characters (you and the passers-by) in people.js. Passers-by stop for a phone call, a stretch or
   a little dance, and dive out of the way of cars.
   The photo lap (Dec 10 2026, your own photos round New Inn Yard, Anning St, Bateman's Row, New Inn St / Broadway
-  and the square; street/src/photolap.js on top of detail.js): the real shop fronts are the photos themselves,
-  perspective-corrected onto their walls (street/photo/, cut by street/tools/photowalls.py from the list in
-  photowalls.json): Tesco Express on both faces, Tonkotsu and Weekday all round 168 Shoreditch High St, ustwo, the
-  graffiti'd Telephone Exchange, the warehouse on New Inn St and The Box Office. A photo wall takes over that face from
-  detail.js; upper floors the photo didn't reach repeat a storey of it, and the shop windows glow after dark.
+  and the square; street/src/photolap.js on top of detail.js): the fronts in the photos are modelled bay by bay the
+  same way as the rest (FRONTS in photolap.js): Tesco Express on both faces (near-black brick, wrapped shop windows,
+  its white-and-blue fascia and the square sign out on the corner), Tonkotsu and Weekday's slip-brick block (the
+  ramen bar's navy banner and hanging sign, Weekday's green blades and fascia), ustwo's canopy sign, The Box Office's
+  timber-framed glass, the New Inn St warehouse and the telephone exchange's graffiti'd end. The shops' signs are
+  painted in code (SIGN_ART, from the photos) and the fascias glow after dark.
   Bateman's Row now goes under the railway bridge (the arches' block is cut where the road runs through, blue-painted
   wall and bollards inside; cars drive it too). Shakespeare sits on his bench by the New Inn Yard Santander dock: one
   of the passers-by's rigged models in the meeting room's sitting pose, cast in bronze from its own texture, with a
@@ -302,9 +303,7 @@ OUT ON THE STREET (street/)
   chairs and blue planter, Oat's tables, commercial bins, bollards, the JCDecaux street screens, a tall board on the
   hoarded corner, and parked cars (traffic.js's own GGBot cars, handbrake on: the grey estate by the arch café, the
   van on Anning St, a line on King John Court; cars stuck behind one get towed out of sight). The HQ marker is now at
-  the Protein Studios door. Run after build.py and detail_build.py:
-    python3 street/tools/photowalls.py && python3 street/tools/lap_build.py
-  (the original photos aren't in the repo, only what's cut from them).
+  the Protein Studios door. Run after build.py and detail_build.py: python3 street/tools/lap_build.py
   BILLBOARDS are yours to change: street/billboards/billboards.json says which picture in that folder goes on which
   board (ids and sizes in street/billboards/README.txt: shs-48sheet, batemans-row, shs-corner, holywell-lane,
   jcd-1..3 and their backs jcd-1b..3b). Boards not listed show a made-up poster. Reload the page; nothing to rebuild.

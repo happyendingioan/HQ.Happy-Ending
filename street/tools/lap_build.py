@@ -1,8 +1,7 @@
 """The photo lap (Dec 2026): adds to street/scene.json, after build.py and detail_build.py. Safe to run more than once.
-  python3 street/tools/photowalls.py      (cuts the photos onto walls: street/photo/, photowalls.out.json)
-  python3 street/tools/lap_build.py       (this)
+  python3 street/tools/lap_build.py
   - Bateman's Row runs under the railway: the arches' block is cut where the road goes through (OSM: a building passage)
-  - 'photo': the photo walls; 'lap': Shakespeare, the Santander dock, stands, café tables, bins, bollards, lamps,
+  - 'lap': Shakespeare, the Santander dock, stands, café tables, bins, bollards, lamps,
     planters, street screens and billboards, and parked cars (drawn by traffic.js); 'home': the Protein Studios door
 """
 import json, math, os, sys
@@ -109,6 +108,6 @@ park('estate_green', -84.6, -37.0, 0, -1)    # New Inn Broadway's few spaces
 park('hatch_red', -84.6, -42.8, 0, -1)
 S['lap'] = lap
 S['home'] = [-20.8, -15.6]                   # the Protein Studios door (detail.js: protein(), 1.8 m along the face)
-S['photo'] = json.load(open(os.path.join(HERE, 'photowalls.out.json')))
+S.pop('photo', None)
 json.dump(S, open(P, 'w'), separators=(',', ':'))
-print({'buildings': len(S['buildings']), 'passwalls': len(passwalls), 'lap': len(lap), 'photo': len(S['photo'])})
+print({'buildings': len(S['buildings']), 'passwalls': len(passwalls), 'lap': len(lap)})
