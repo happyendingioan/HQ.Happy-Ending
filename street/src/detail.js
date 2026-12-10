@@ -181,6 +181,9 @@ function muralTex() {
   noise(g, W, H, 1500, 0.05); return tex(c);
 }
 
+// every billboard face drawn, for photolap.js to dress with a picture (the made-up poster until one is supplied)
+export const BILLBOARDS = [];
+export function adsTexture() { return adsTex(); }
 // made-up billboard posters: four bands of 1024 x 256
 const ADS = [0, 1, 2, 3].map((i) => [0, 1 - (i + 1) / 4, 1, 1 - i / 4]);
 function adsTex() {
@@ -509,9 +512,10 @@ export function makeDetail(ctx) {
         }
         if (cell === 'round') { const c = P(e.u, yc, 0.25 + w / 2); addDisc(c, R, w / 2); }
       } else if (e.k === 'billboard') { // a big poster panel up on legs, out from the face
-        const [a, b2, c2, d2] = ADS[e.ad % ADS.length], aq = q('d_ads'), dd = e.out ?? 0.4;
-        const p = (u, y, U2, V2) => [...P(u, y, dd), U2, V2];
-        quadN(aq, [p(e.u0, e.y0, a, b2), p(e.u1, e.y0, c2, b2), p(e.u1, e.y1, c2, d2), p(e.u0, e.y1, a, d2)], N);
+        const [a, b2, c2, d2] = ADS[e.ad % ADS.length], dd = e.out ?? 0.4;
+        // the poster itself is its own mesh (photolap.js), so its picture can be swapped from street/billboards/
+        BILLBOARDS.push({ id: e.id || `bb-${b.id}-${i}`, ad: [a, b2, c2, d2], w: e.u1 - e.u0, h: e.y1 - e.y0,
+          pts: [P(e.u0, e.y0, dd), P(e.u1, e.y0, dd), P(e.u1, e.y1, dd), P(e.u0, e.y1, dd)], n: N });
         boxF(e.u0 - 0.15, e.u1 + 0.15, e.y0 - 0.25, e.y0, dd - 0.3, dd + 0.05, '#e9e7e1'); boxF(e.u0 - 0.15, e.u1 + 0.15, e.y1, e.y1 + 0.15, dd - 0.3, dd + 0.02, '#2a2b2d');
         for (const u of [e.u0 + 0.6, (e.u0 + e.u1) / 2, e.u1 - 0.6]) boxF(u - 0.15, u + 0.15, 0, e.y0, dd - 0.5, dd - 0.2, '#3a3c3e');
         for (const u of [e.u0 + 1.0, (e.u0 + e.u1) / 2, e.u1 - 1.0]) { boxF(u - 0.05, u + 0.05, e.y1 + 0.15, e.y1 + 0.3, dd - 0.1, dd + 0.9, '#2a2b2d'); }

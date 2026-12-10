@@ -105,8 +105,8 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
   const cars = [];
   const weight = (l) => l.len * (l.vmax > 9 ? 2.2 : l.vmax > 7 ? 1.3 : 0.6), total = lanes.reduce((a, l) => a + weight(l), 0);
   const randomLane = () => { let r = Math.random() * total; for (const l of lanes) { const w = weight(l); if (r < w) return [l, l.b + (r / w) * (l.e - l.b)]; r -= w; } return [lanes[0], lanes[0].b]; };
-  for (let i = 0; i < count; i++) {
-    const [n, type] = pool[Math.floor(Math.random() * pool.length)], k = kit[n]; if (!k) continue;
+  function build(n, type) {
+    const k = kit[n]; if (!k) return null;
     const root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Mesh(k.body.geometry, k.body.material);
     body.castShadow = true; body.receiveShadow = true; tilt.add(body); root.add(tilt);
     const wheels = k.wheels.map((w) => { const m = new THREE.Mesh(w.geo, w.mat); m.position.set(w.x, w.y, w.z); m.userData.front = w.front; m.castShadow = true; root.add(m); return m; });
@@ -118,11 +118,23 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
       const t = new THREE.Mesh(lightGeo, tail); t.position.set(sx * wid * 0.35, hgt * 0.45, bb.min.z - 0.02); t.rotation.y = Math.PI; lights.add(t);
     }
     tilt.add(lights); lights.visible = false;
-    let [lane, s] = randomLane();
-    for (let k = 0; k < 30; k++) { const [x, z] = at(lane, s); if (!cars.some((o) => { const [ox, oz] = at(o.lane, o.s); return Math.hypot(ox - x, oz - z) < 10; })) break; [lane, s] = randomLane(); }
-    const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane, s, v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
+    const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane: null, s: 0, v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
     initBody(c, SPEC[type], { wheels: k.wheels });
-    cars.push(c); scene.add(root);
+    return c;
+  }
+  for (let i = 0; i < count; i++) {
+    const [n, type] = pool[Math.floor(Math.random() * pool.length)], c = build(n, type); if (!c) continue;
+    let [lane, s] = randomLane();
+    for (let k = 0; k < 30; k++) { const [x, z] = at(lane, s); if (!cars.some((o) => o.lane && (() => { const [ox, oz] = at(o.lane, o.s); return Math.hypot(ox - x, oz - z) < 10; })())) break; [lane, s] = randomLane(); }
+    c.lane = lane; c.s = s;
+    cars.push(c); scene.add(c.root);
+  }
+  // parked cars from the photo lap (build.py 'lap' list): handbrake on, there until someone moves them
+  for (const d of (S.lap || []).filter((d) => d.k === 'car')) {
+    const type = d.m.split('_')[0], c = build(d.m, type); if (!c) continue;
+    Object.assign(c, { mode: 'free', state: 'parked', x: d.x, z: d.z, h: d.r, y: 0 });
+    c.root.position.set(d.x, 0, d.z); c.root.rotation.y = d.r;
+    cars.push(c); scene.add(c.root);
   }
   const conflictsAt = new Set(T.nodes.map((_, i) => i).filter((i) => out[i].length >= 3 || sharp[i])); // junctions and sharp bends
   function makeConn(lane, next) {
@@ -300,7 +312,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
         if (by && by !== 'person') {
           if (by.mode === 'lane') c.stuck += dt;                       // two cars nose to nose at a junction: one goes
           else { c.honk -= dt; if (c.honk <= 0) { c.honk = 2.5 + Math.random() * 3; env.sound?.horn(Math.max(0, 0.4 - Math.hypot(c.x - player.x, c.z - player.z) / 70), c.type === 'van' ? 0.85 : 1.05); }
-            if (by.mode === 'free' && by.state === 'wreck') c.stuck += dt * 0.4; }
+            if (by.mode === 'free' && (by.state === 'wreck' || by.state === 'parked')) c.stuck += dt * 0.4; } // (towed off, out of sight, if it can't get by)
         }
       } else c.stuck = 0;
       // jammed nose to nose: quietly take one away if you can't see it; only as a last resort let it squeeze past

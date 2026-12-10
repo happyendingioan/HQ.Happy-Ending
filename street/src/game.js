@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildWorld, PAVE, NIGHT } from './world.js';
 import { textBillboard } from './textures.js';
+import { makeShakespeare } from './photolap.js';
 import { loadPeople, makePerson, animatePerson, playOnce, rigCharacter, MOODS, PEOPLE, psx, setSnap } from './people.js';
 import { randomLook } from './looks.js';
 import { makeSky, WEATHER } from './sky.js';
@@ -30,6 +31,7 @@ const BASE = document.documentElement.dataset.models || 'models/';
 const peopleP = loadPeople(BASE);
 const ownP = loadOwn();
 const S = await getJSON(document.documentElement.dataset.scene || 'scene.json');
+S.__base = new URL('./', new URL(document.documentElement.dataset.scene || 'scene.json', document.baseURI)).href;   // photo/ and billboards/ sit next to scene.json
 const treeKit = await loadTrees(BASE, snapMaterial).catch((e) => { console.warn('Trees unavailable', e); return null; });
 status('Building the streets…');
 await new Promise((r) => setTimeout(r, 30));
@@ -137,7 +139,7 @@ let traffic = null; makeTraffic({ scene, S, base: BASE, prep: snapMaterial, NIGH
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 // ------------------------------------------------------------------ office marker
-const HOME = findFree(0, 0);
+const HOME = findFree(...(S.home || [0, 0]));   // the Protein Studios door, 31 New Inn Yard
 const marker = new THREE.Group();
 {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0xffb300, emissiveIntensity: 0.6, roughness: 0.4 });
@@ -159,6 +161,7 @@ function findFree(x0, z0) {
 // ------------------------------------------------------------------ people: you, and a few passers-by (the meeting room's characters)
 status('Getting dressed…');
 const kits = await peopleP;
+try { window.__shakespeare = makeShakespeare(S, kits, makePerson, scene, PAVE); } catch (e) { console.warn('Shakespeare unavailable', e); }
 // you: your own character from the office (the same model and 90s outfit you picked there), if this browser has been in;
 // C cycles through the ten casual characters as well
 const own = await ownP;

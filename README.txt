@@ -288,6 +288,26 @@ OUT ON THE STREET (street/)
   models/people/anims_ual.json as each bone's world turn from the T-pose plus the hips' height, and retargeted onto
   the Mixamo-rigged characters (you and the passers-by) in people.js. Passers-by stop for a phone call, a stretch or
   a little dance, and dive out of the way of cars.
+  The photo lap (Dec 10 2026, your own photos round New Inn Yard, Anning St, Bateman's Row, New Inn St / Broadway
+  and the square; street/src/photolap.js on top of detail.js): the real shop fronts are the photos themselves,
+  perspective-corrected onto their walls (street/photo/, cut by street/tools/photowalls.py from the list in
+  photowalls.json): Tesco Express on both faces, Tonkotsu and Weekday all round 168 Shoreditch High St, ustwo, the
+  graffiti'd Telephone Exchange, the warehouse on New Inn St and The Box Office. A photo wall takes over that face from
+  detail.js; upper floors the photo didn't reach repeat a storey of it, and the shop windows glow after dark.
+  Bateman's Row now goes under the railway bridge (the arches' block is cut where the road runs through, blue-painted
+  wall and bollards inside; cars drive it too). Shakespeare sits on his bench by the New Inn Yard Santander dock: one
+  of the passers-by's rigged models in the meeting room's sitting pose, cast in bronze from its own texture, with a
+  ruff and cloak, on a 2.6 m curved bench of timber slats on stainless ends (?shpose=sit_talk:1 tries other poses).
+  Also: the dock with its bikes, Sheffield stands, Victorian lamps, planters and setts in the square, Tonkotsu's red
+  chairs and blue planter, Oat's tables, commercial bins, bollards, the JCDecaux street screens, a tall board on the
+  hoarded corner, and parked cars (traffic.js's own GGBot cars, handbrake on: the grey estate by the arch café, the
+  van on Anning St, a line on King John Court; cars stuck behind one get towed out of sight). The HQ marker is now at
+  the Protein Studios door. Run after build.py and detail_build.py:
+    python3 street/tools/photowalls.py && python3 street/tools/lap_build.py
+  (the original photos aren't in the repo, only what's cut from them).
+  BILLBOARDS are yours to change: street/billboards/billboards.json says which picture in that folder goes on which
+  board (ids and sizes in street/billboards/README.txt: shs-48sheet, batemans-row, shs-corner, holywell-lane,
+  jcd-1..3 and their backs jcd-1b..3b). Boards not listed show a made-up poster. Reload the page; nothing to rebuild.
   The look: the same 32-bit console pass as the office (a ~270-line picture blown up into chunky pixels, 15-bit colour
   with a 4x4 dither, and the PlayStation wobble on the characters and street furniture), plus a San Andreas-style
   grade by time and weather (warm by day, orange at dusk, teal at night, flat under cloud), a soft PS2 glow, haze and
