@@ -24,6 +24,13 @@ export function makeCarSound(AUDIO, base) {
     const s = c.createBufferSource(); s.buffer = b; s.loop = true; return s;
   }
   return {
+    thud(k = 0.6) {   // you, hit by a car: a dull body thump (made in code) and a short horn
+      const c = ctx(); if (!c) return;
+      const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.18);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.55 * k + 0.1, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g).connect(out()); o.start(t); o.stop(t + 0.32);
+      load().then(() => play('horn', 0.3 * k, 1.05, 0.15));
+    },
     async getIn(car) {
       await load(); if (!ctx()) return;
       play('door_open', 0.7); play('door_close', 0.8, 1, 0.45);

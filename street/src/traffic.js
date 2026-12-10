@@ -120,6 +120,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     tilt.add(lights); lights.visible = false;
     const c = { root, tilt, body, wheels, lights, kitGeo: k.body.geometry, type, lane: null, s: 0, v: 0, len, wid, conn: null, stuck: 0, ghost: 0, honk: 0, x: 0, z: 0, h: 0, mode: 'lane', state: null, t: 0 };
     initBody(c, SPEC[type], { wheels: k.wheels });
+    { const bb = new THREE.Box3().setFromObject(root); c.top = bb.max.y; c.deck = Math.max(0.75, bb.max.y * 0.62); }   // roof, and bonnet / boot, for standing on
     return c;
   }
   for (let i = 0; i < count; i++) {
@@ -279,7 +280,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
         for (const k of [1, -1]) { const px = o.x + ox * k, pz = o.z + oz * k, dx = px - c.x, dz = pz - c.z, ah = dx * fx0 + dz * fz0;
           if (ah > 0 && ah < 18 && Math.abs(dx * fz0 - dz * fx0) < c.wid / 2 + 0.55) { const g = ah - c.len / 2 - 0.3; if (g < gap) { gap = g; by = o; } } }
       }
-      if (player && !ctl?.car) look(player.x, player.z, c.wid / 2 + 0.6, null);
+      if (player && !ctl?.car && !player.ride && !(player.y > (c.root?.position.y || 0) + 1.2)) look(player.x, player.z, c.wid / 2 + 0.6, null);   // (not if you're up on a car)
       if (crowd) for (const p of crowd) if (Math.abs(p.x - c.x) < 18 && Math.abs(p.z - c.z) < 18) look(p.x, p.z, c.wid / 2 + 0.5, null);
       const toEnd = c.conn ? 99 : c.lane.e - c.s;
       let want = c.lane.vmax;
@@ -385,7 +386,6 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     for (const c of phys) {
       if (Math.hypot(c.vx, c.vz) < 0.3) continue;
       if (crowd) for (const p of crowd) if (Math.abs(p.x - c.x) < 7 && Math.abs(p.z - c.z) < 7) dodge(p, c, false);
-      if (player && !ctl?.car && Math.abs(player.x - c.x) < 7 && Math.abs(player.z - c.z) < 7) dodge(player, c, true);
     }
     // ---- tyre marks, tyre smoke, a smoking engine
     for (const c of phys) {
@@ -408,6 +408,19 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     }
     fx.update(dt, env.camera, env.renderer);
   }
+  // the car under a point, and how high its top is there: the roof over the middle, the bonnet and boot at the ends
+  function surface(x, z, pad = 0) {
+    let best = null;
+    for (const c of cars) {
+      const dx = x - c.x, dz = z - c.z; if (dx * dx + dz * dz > 30 || !c.top) continue;
+      const fx0 = Math.sin(c.h), fz0 = Math.cos(c.h), a = dx * fx0 + dz * fz0, s2 = dx * fz0 - dz * fx0;
+      if (Math.abs(a) > c.len / 2 + pad || Math.abs(s2) > c.wid / 2 + pad) continue;
+      const mid = c.type === 'van' ? a < c.len / 2 - 0.9 : a < c.len * 0.22 && a > (c.type === 'estate' ? -c.len / 2 + 0.35 : c.type === 'hatch' ? -c.len / 2 + 0.45 : -c.len * 0.3);
+      const y = (c.root ? c.root.position.y : c.y || 0) + (mid ? c.top : c.deck);
+      if (!best || y > best.y) best = { c, y, a, s: s2 };
+    }
+    return best;
+  }
   // is a point inside a car (with a little room)? for walking into them
   function hits(x, z, skip) {
     for (const c of cars) {
@@ -418,5 +431,5 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     }
     return false;
   }
-  return { cars, update, hits, loosen, stats, fx, get shake() { return shake; } };
+  return { cars, update, hits, surface, loosen, stats, fx, get shake() { return shake; }, set shake(v) { shake = v; } };
 }

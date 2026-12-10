@@ -228,8 +228,11 @@ function blocked(x, z, feet, r = 0.28) {
 function floorAt(x, z, feet) {
   let g = W.groundHeight(x, z); const t = cell(x, z);
   if (t && t <= 2.8 && feet >= t - 0.4) g = Math.max(g, t);
+  if (feet > 0.3 && traffic && !driving) { const cs = traffic.surface(x, z, 0.05); if (cs && feet >= cs.y - 0.45) g = Math.max(g, cs.y); }   // car roofs, bonnets and boots
   return g;
 }
+// cars are solid on foot: you can't walk into one, only jump up onto it (bonnet, then roof)
+function carIn(x, z, y) { if (!traffic || driving) return null; const cs = traffic.surface(x, z, 0.32); return cs && y < cs.y - 0.45 ? cs : null; }
 
 // passers-by: the other nine wander the pavements near the office, stopping now and then
 const crowd = [];
@@ -248,7 +251,8 @@ const crowd = [];
 let crowdOn = true;
 function toggleCrowd() { crowdOn = !crowdOn; for (const n of crowd) n.ch.root.visible = crowdOn; $('#bCrowd').classList.toggle('on', crowdOn); }
 function bump(x, z, self) {
-  if (traffic && traffic.hits(x, z) && !(self ? traffic.hits(self.x, self.z) : traffic.hits(P.x, P.z))) return true; // (cars; if one's pulled up on you, step out)
+  if (self) { if (traffic && traffic.hits(x, z) && !traffic.hits(self.x, self.z)) return true; } // (cars; if one's pulled up on them, they step out)
+  else if (carIn(x, z, P.y) && !carIn(P.x, P.z, P.y)) return true;
   if (!crowdOn) return false;
   if (self && Math.hypot(x - P.x, z - P.z) < 0.7) return true;
   for (const n of crowd) if (n !== self && Math.hypot(x - n.x, z - n.z) < 0.6) return true;
@@ -281,7 +285,8 @@ function stepCrowd(dt) {
 }
 
 // ------------------------------------------------------------------ camera & input
-const C = { yaw: 0, pitch: 0, dist: 0, want: 0, mode: 'first', foot: 'first' };   // first person to start, like the office (foot: the on-foot view to come back to)
+const C = { yaw: 0, pitch: 0, dist: 0, want: 0, mode: 'first', foot: 'first' };
+const AERIAL = 26;   // the top-down view's height to start with (scroll to change)   // first person to start, like the office (foot: the on-foot view to come back to)
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -318,13 +323,17 @@ addEventListener('pointermove', (e) => {
   if (document.pointerLockElement === cv) look(e.movementX, e.movementY);
   else if (dragging) { look(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY; }
 });
-cv.addEventListener('wheel', (e) => { C.want = THREE.MathUtils.clamp(C.want * (1 + Math.sign(e.deltaY) * 0.12), C.mode === 'aerial' ? 30 : 1.8, C.mode === 'aerial' ? 320 : 14); e.preventDefault(); }, { passive: false });
+cv.addEventListener('wheel', (e) => {
+  if (C.mode === 'aerial') { C.aerial = THREE.MathUtils.clamp((C.aerial || AERIAL) * (1 + Math.sign(e.deltaY) * 0.12), 9, 320); if (!driving) C.want = C.aerial; }   // (top-down: 9 m up to the whole map)
+  else C.want = THREE.MathUtils.clamp(C.want * (1 + Math.sign(e.deltaY) * 0.12), 1.8, 14);
+  e.preventDefault();
+}, { passive: false });
 let lookT = 0;
-function look(dx, dy) { lookT = performance.now(); C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.45 : 1.25); }
+function look(dx, dy) { lookT = performance.now(); C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.53 : 1.25); }
 
 function toggleAerial() {
-  if (C.mode === 'aerial') { Object.assign(C, C.foot === 'first' && !driving ? { mode: 'first', want: 0, pitch: 0 } : { mode: 'third', want: 4.6, pitch: 0.18 }); }
-  else { if (C.mode !== 'aerial' && !driving) C.foot = C.mode; Object.assign(C, { mode: 'aerial', want: 150, pitch: 0.95 }); document.exitPointerLock?.(); }
+  if (C.mode === 'aerial') { Object.assign(C, C.foot === 'first' && !driving ? { mode: 'first', want: 0, pitch: 0 } : { mode: 'third', want: driving ? driving.len + 2.4 : 4.6, pitch: 0.18 }); }
+  else { if (!driving) C.foot = C.mode; Object.assign(C, { mode: 'aerial', want: C.aerial || AERIAL, pitch: 1.53 }); document.exitPointerLock?.(); }   // GTA 2: straight down, close in
   syncButtons();
 }
 function toggleFirst() {
@@ -355,7 +364,24 @@ let nearDoor = false;
 // proper physical car (carphys.js): it grips, slides, drifts, crashes and dents.
 let driving = null, carNear = null, shownDriving = false, carCtl = null, wasHand = false, touchHand = false;
 function nearCar() { if (!traffic) return null; let best = null, bd = 2.2; for (const c of traffic.cars) { const d = Math.hypot(c.x - P.x, c.z - P.z) - c.len / 2; if (d < bd) { bd = d; best = c; } } return best; }
+function carSpeed(c) { return c.mode === 'lane' ? Math.abs(c.v || 0) : Math.hypot(c.vx || 0, c.vz || 0); }
+function carShove() {   // a car's moved into you: knocked flying if it's going, otherwise nudged out of its way
+  const cs = carIn(P.x, P.z, P.y); if (!cs) return;
+  const c = cs.c, sp = carSpeed(c), fx = Math.sin(c.h), fz = Math.cos(c.h);
+  if (sp > 2.2 && !(P.down > 0)) {
+    const vx = c.mode === 'lane' ? fx * c.v : c.vx, vz = c.mode === 'lane' ? fz * c.v : c.vz, ax = P.x - c.x, az = P.z - c.z, al = Math.hypot(ax, az) || 1;
+    const k = Math.min(10, sp * 0.85);
+    Object.assign(P, { down: 1.9 + Math.min(1.2, sp * 0.06), kvx: vx / sp * k + ax / al * 1.5, kvz: vz / sp * k + az / al * 1.5, vy: 2.6 + Math.min(3, sp * 0.18), grounded: false, tilt: P.tilt || 0, speed: 0 });
+    P.heading = Math.atan2(c.x - P.x, c.z - P.z);   // (facing it, so you go over backwards)
+    if (traffic) traffic.shake = Math.max(traffic.shake, 0.35);
+    CARSND.thud?.(Math.min(1, sp / 12));
+  }
+  let a = cs.a, s2 = cs.s; const hl = c.len / 2 + 0.34, hw = c.wid / 2 + 0.34;
+  const tries = hw - Math.abs(s2) < hl - Math.abs(a) ? [[a, Math.sign(s2 || 1) * hw], [Math.sign(a || 1) * hl, s2], [a, -Math.sign(s2 || 1) * hw]] : [[Math.sign(a || 1) * hl, s2], [a, Math.sign(s2 || 1) * hw], [a, -Math.sign(s2 || 1) * hw]];
+  for (const [ta, ts] of tries) { const nx = c.x + fx * ta + fz * ts, nz = c.z + fz * ta - fx * ts; if (!blocked(nx, nz, P.y)) { P.x = nx; P.z = nz; return; } }
+}
 function getIn(c) {
+  P.down = 0; P.tilt = 0; P.ride = null;
   traffic.loosen(c); driving = c; c.mode = 'player'; c.state = null;
   const foot = C.mode === 'aerial' ? C.foot : C.mode; if (C.mode === 'first') toggleFirst(); C.foot = foot;   // (drive from behind; back to this view after)
   CARSND.getIn(c); $('#bJump').textContent = 'Brake';
@@ -370,6 +396,7 @@ function getOut() {
   Object.assign(P, { x: s[0], z: s[1], y: floorAt(s[0], s[1], 0), vy: 0, heading: c.h + Math.PI / 2, speed: 0 });
   camera.fov = 62; camera.updateProjectionMatrix();
   if (C.foot === 'first' && C.mode === 'third') toggleFirst();
+  if (C.mode === 'aerial') C.want = C.aerial || AERIAL;
 }
 function drive(dt) { // read the controls (the physics runs in traffic.update)
   const c = driving, K = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;
@@ -386,6 +413,7 @@ function followCar(dt) { // after the physics: you're where the car is, the came
   Object.assign(P, { x: c.x, z: c.z, y: c.y, vy: 0, heading: c.h, speed: 0, grounded: true });
   me.root.visible = false;
   const sp = Math.hypot(c.vx, c.vz);
+  if (C.mode === 'aerial') C.want = (C.aerial || AERIAL) + Math.min(34, sp * 0.9);   // top-down: pull up as you speed up, like GTA 2
   if (C.mode === 'third') { // chase camera, unless you've just looked round with the mouse or thumb
     C.want = c.len + 2.4;
     if (performance.now() - lookT > 1500 && sp > 0.5) { let d = (c.h + Math.PI) - C.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.yaw += d * Math.min(1, dt * 2.2); }
@@ -585,9 +613,16 @@ function step(dt) {
   // input -> desired velocity relative to the camera
   let ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + stick.x;
   let iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + stick.y;
+  if (P.down > 0) { ix = 0; iz = 0; }
   const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
+  if (P.down > 0) {   // knocked down by a car: thrown along, then flat on your back, then up again
+    const kx = P.kvx * dt, kz = P.kvz * dt;
+    if (!blocked(P.x + kx, P.z + kz, P.y) && !carIn(P.x + kx, P.z + kz, P.y)) { P.x += kx; P.z += kz; } else { P.kvx *= -0.3; P.kvz *= -0.3; }
+    if (P.grounded) { const f = Math.exp(-dt * 7); P.kvx *= f; P.kvz *= f; P.down -= dt; }
+    P.tilt += ((P.down > 0.55 ? -1.48 : 0) - P.tilt) * Math.min(1, dt * (P.down > 0.55 ? 9 : 5));
+  } else if (P.tilt) { P.tilt *= Math.max(0, 1 - dt * 8); if (Math.abs(P.tilt) < 0.01) P.tilt = 0; }
   const run = runLock !== (keys.has('ShiftLeft') || keys.has('ShiftRight')) || (touch && il > 0.92);
-  const top = C.mode === 'aerial' ? 12 : run ? 5.4 : 1.9;
+  const top = run ? 5.4 : 1.9;
   const s = Math.sin(C.yaw), c = Math.cos(C.yaw);
   const vx = (ix * c + iz * s) * top, vz = (-ix * s + iz * c) * top;
   const moving = il > 0.05;
@@ -601,29 +636,37 @@ function step(dt) {
   else P.speed *= 0.5;
   // vertical
   const floor = floorAt(P.x, P.z, P.y);
-  if ((keys.has('Space') || touchJump) && P.grounded) { P.vy = 5.4; P.grounded = false; }
+  if ((keys.has('Space') || touchJump) && P.grounded && !(P.down > 0)) { P.vy = 5.4; P.grounded = false; }
   touchJump = false;
   P.vy -= 15 * dt; P.y += P.vy * dt;
   P.air = P.grounded ? 0 : (P.air || 0) + dt;
   if (P.y <= floor && P.air > 0.45 && me.ch) playOnce(me.ch, 'jump_land');
   if (P.y <= floor) { if (floor - P.y < 0.45) { P.y = THREE.MathUtils.lerp(P.y, floor, Math.min(1, dt * 18)); if (Math.abs(P.y - floor) < 0.02) P.y = floor; } else P.y = floor; P.vy = 0; P.grounded = true; }
   else if (P.y - floor > 0.05) P.grounded = false;
+  { const cs = traffic && P.grounded ? traffic.surface(P.x, P.z, 0.02) : null; P.ride = cs && Math.abs(P.y - cs.y) < 0.15 ? cs.c : null; }   // riding on a car's roof?
   // animate
   me.update(P.grounded ? sp : 0, dt, !P.grounded && P.air > 0.12);
   if (!me.ual) runPose(me, P.grounded && sp > 3 ? 1 : 0, dt);
-  me.root.position.set(P.x, P.y, P.z);
-  me.root.rotation.y = P.heading;
+  me.root.position.set(P.x, P.y + (P.tilt ? -Math.sin(P.tilt) * 0.12 : 0), P.z);
+  me.root.rotation.order = 'YXZ'; me.root.rotation.y = P.heading; me.root.rotation.x = P.tilt || 0;
   me.root.visible = C.mode !== 'first';
   }
   stepCrowd(dt);
+  const ride = !driving && P.ride ? { c: P.ride, x: P.ride.x, z: P.ride.z, h: P.ride.h } : null;
   if (traffic) traffic.update(dt, P, crowdOn ? crowd : null, driving ? carCtl : null);
+  if (ride) {   // you go where it goes (and turn as it turns)
+    const { c } = ride, dx = P.x - ride.x, dz = P.z - ride.z, lx = dx * Math.cos(ride.h) - dz * Math.sin(ride.h), lz = dx * Math.sin(ride.h) + dz * Math.cos(ride.h);
+    P.x = c.x + lx * Math.cos(c.h) + lz * Math.sin(c.h); P.z = c.z - lx * Math.sin(c.h) + lz * Math.cos(c.h); P.heading += c.h - ride.h;
+    const cs = traffic.surface(P.x, P.z, 0.02); if (cs && cs.c === c) P.y = cs.y;
+  }
+  if (!driving) carShove();
   BRK.update(dt, P);
   if (litter) litter.update(dt, P, traffic ? traffic.cars : [], !driving);
   if (driving) followCar(dt);
 
   // camera
   C.dist = THREE.MathUtils.lerp(C.dist, C.want, Math.min(1, dt * 5));
-  camTarget.set(P.x, P.y + (C.mode === 'first' ? 1.62 : 1.55), P.z);
+  camTarget.set(P.x, P.y + (C.mode === 'first' ? (P.tilt ? 1.62 - Math.min(1.3, -P.tilt * 0.9) : 1.62) : P.tilt ? 0.6 : 1.55), P.z);
   const cp = Math.cos(C.pitch), dir = tmp.set(Math.sin(C.yaw) * cp, Math.sin(C.pitch), Math.cos(C.yaw) * cp);
   let d = C.dist;
   if (C.mode === 'third') { // pull in if a building is behind us
@@ -637,7 +680,7 @@ function step(dt) {
   sprayFrame(dt);
   const sk = SKY.update(dt, camera, P); POST.grade(SKY.state.grade); AUDIO.update(dt, { day: SKY.state.day, rain: SKY.state.wet, hour: sk.h });
   { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
-    const span = C.mode === 'aerial' ? 230 : SPAN;
+    const span = C.mode === 'aerial' ? THREE.MathUtils.clamp(C.dist * 1.4, SPAN, 230) : SPAN;
     if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); sun.shadow.camera.updateProjectionMatrix(); }
     const fx = C.mode === 'aerial' ? 0 : -Math.sin(C.yaw) * span * 0.45, fz = C.mode === 'aerial' ? 0 : -Math.cos(C.yaw) * span * 0.45, tex = (2 * span) / SH;
     const cx = Math.round((P.x + fx) / tex) * tex, cz = Math.round((P.z + fz) / tex) * tex;
@@ -648,7 +691,7 @@ function step(dt) {
   const gem = marker.getObjectByName('gem'); gem.rotation.y += dt * 1.6; gem.position.y = 2.7 + Math.sin(performance.now() / 500) * 0.15;
 
   const nd = !!BACK && Math.hypot(P.x - HOME.x, P.z - HOME.z) < 3.2 && C.mode !== 'aerial';
-  const cn = !driving && C.mode !== 'aerial' ? nearCar() : null;
+  const cn = !driving ? nearCar() : null;   // (from the top-down view too)
   if (cn !== carNear || !!driving !== shownDriving) { carNear = cn; shownDriving = !!driving; $('#bCar').hidden = !carNear && !driving; $('#bCar').classList.toggle('drv', !!driving); $('#bCar').textContent = (driving ? 'Get out' : 'Get in') + (touch ? '' : ' (E)'); }
   if (nd !== nearDoor) { nearDoor = nd; $('#bIn').hidden = !nd || !!carNear || !!driving; }
   const nc = !driving && C.mode !== 'aerial' && Math.hypot(P.x - CANS.x, P.z - CANS.z) < 2.4;
