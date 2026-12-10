@@ -195,7 +195,7 @@ export function makeLobby(ctx){
   // still with a play badge; click to watch) and big GIFs; then the big still pictures, if there's room
   const isGif = it => it.t === 'img' && /\.gif$/i.test(it.src);
   const MOVING = it => (it.t === 'video' && (it.hls || it.poster)) || (it.t === 'embed' && it.poster)
-    || (isGif(it) && Math.max(it.w, it.h) >= 1000 && Math.min(it.w, it.h) >= 540 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || '')));
+    || (isGif(it) && Math.max(it.w, it.h) >= 600 && Math.min(it.w, it.h) >= 300 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || '')));
   const BIG = it => it.t === 'img' && !isGif(it) && Math.max(it.w, it.h) >= 1500 && Math.min(it.w, it.h) >= 800 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || ''));
   // look at a small copy: see-through anywhere, or mostly one flat colour (a logo, a type card)?
   async function fitForWall(it){
