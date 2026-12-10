@@ -136,6 +136,14 @@ THE BOARDROOM (one room)
   the Month and street spray tags carry on. The room's label, plaque and painting are in hallway/hallway.js; add more
   rooms there and the picker comes back. Coolidge's paintings are public domain.
 
+THE GALLERY (in the office)
+  Hangs the case studies your homepage features (in its order), read live from the website by functions/website.js
+  (?list=featured, cached a few hours). Only their videos and big pictures go up (at least 1500 px on the long side
+  and 800 on the short): nothing with 'logo' in its name or alt text, nothing see-through, and no flat logo-like
+  graphics (one colour filling most of it). One piece from each case study in turn until the back and left walls are
+  full; no text on the walls. Click a piece to see it big, with its project's name and a link. Tune it in lobby.js
+  (BIG and fitForWall). Change what's featured on the homepage and the gallery follows.
+
 MOVING THE PICTURE, CARTOON FACES, SNAPSHOTS
   Move picture (in the call's menu): drag the background about, scroll or pinch to zoom, double-click to go
   back to automatic framing, Done to save it for everyone. By itself the picture frames itself around its faces.

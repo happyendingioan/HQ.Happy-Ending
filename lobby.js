@@ -159,7 +159,10 @@ export function makeLobby(ctx){
     openOv(`<div class="wbl">${list.map((p, i) => `<a href="${SITE}/${esc(p.slug)}" target="_blank" rel="noopener" style="--r:${((i * 37) % 7 - 3) * .6}deg"><div style="background-image:url('${esc(sized(p.thumb, 500) || p.banner)}')"></div><span>${esc(p.title)}</span></a>`).join('')}</div>`);
   }
 
-  /* ---------- the gallery: the three newest projects, a bay each, hung in reading order ---------- */
+  /* ---------- the gallery: the case studies the homepage features, just their big pictures and videos ---------- */
+  // One piece from each case study in turn (in the homepage's order) until the back wall and the left wall are full.
+  // Only videos and big pictures go up: nothing with 'logo' in its name, nothing see-through (PNGs and GIFs with
+  // transparency), and no flat logo-like graphics (one colour filling most of it). Click one for its project.
   const G = office.galleryGroup, pickables = [office.brochure, office.glassDoors];
   const gTex = []; // { mat, src } to load when you first come near
   const videos = []; // { mesh, hls, poster, el, tex, x, z }
@@ -185,57 +188,71 @@ export function makeLobby(ctx){
     return { mat: new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false }), w, h: c.height / px };
   }
   const frameParts = [];
-  function hangGallery(list){
-    list.slice(0, 2).forEach((proj, n) => { // the newest on the back wall, facing you as you come in; the one before along the side
-      const runs = office.galleryRuns(n), pg = proj.page;
-      // what goes up: the title, the words (a few blocks), the pictures and videos, in the order the page has them
-      const items = [], maxMedia = touchFirst ? 6 : 10; let media = 0, words = [];
-      const flushWords = () => { if(words.length){ items.push({ t: 'words', lines: words }); words = []; } };
-      items.push({ t: 'title', title: proj.title, tags: proj.tags, latest: n === 0 });
-      for(const it of (pg && pg.items) || []){
-        if(it.t === 'h' || it.t === 'p'){ if(items.filter(i => i.t === 'words').length < 3 && words.reduce((s, w) => s + w.text.length, 0) < 520) words.push({ h: it.t === 'h' && it.level <= 3, text: it.text }); continue; }
-        if((it.t === 'img' && it.w >= 300) || (it.t === 'video' && (it.hls || it.poster))){ flushWords(); if(media < maxMedia){ items.push(it); media++; } }
-      }
-      flushWords();
-      let r = 0, s = .2;
-      const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
-      for(const it of items){
-        let w, h, mat, kind = it.t;
-        if(kind === 'title'){ const v = vinyl([{ h: true, text: it.title }, ...(it.tags ? [{ text: it.tags }] : []), ...(it.latest ? [{ text: 'LATEST', col: '#c99a00' }] : [])], 2.2, { head: 110 }); w = v.w; h = v.h; mat = v.mat; }
-        else if(kind === 'words'){ const v = vinyl(it.lines, 1.7, { size: 30, head: 64, maxH: 1.6 }); w = v.w; h = v.h; mat = v.mat; }
-        else { const ar = kind === 'video' ? (it.ar || 16 / 9) : it.w / it.h; h = 1.3; w = h * ar; if(w > 2.4){ w = 2.4; h = w / ar; } if(h < .6){ h = .6; w = h * ar; } mat = blank.clone(); }
-        while(r < runs.length && s + w > room() - .1){ r++; s = .2; }
-        if(r >= runs.length) break;
-        const R = runs[r], L = room(), ux = (R.to[0] - R.from[0]) / L, uz = (R.to[1] - R.from[1]) / L, nx = Math.sin(R.ry), nz = Math.cos(R.ry);
-        const cx = R.from[0] + ux * (s + w / 2) + nx * .035, cz = R.from[1] + uz * (s + w / 2) + nz * .035, cy = kind === 'words' || kind === 'title' ? 2.25 - h / 2 : 1.6;
-        const g = new THREE.Group(); g.position.set(cx, cy, cz); g.rotation.y = R.ry; G.add(g);
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(face);
-        if(kind === 'img' || kind === 'video'){
-          g.updateMatrix(); for(const [bw, bh, bx, by] of [[w + .1, .05, 0, h / 2 + .025], [w + .1, .05, 0, -h / 2 - .025], [.05, h, w / 2 + .025, 0], [.05, h, -w / 2 - .025, 0]]) frameParts.push(new THREE.BoxGeometry(bw, bh, .035).translate(bx, by, -.015).applyMatrix4(g.matrix)); // a thin black frame round it (all the frames: one mesh)
-          gTex.push({ mat, src: sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500) });
-          if(kind === 'video'){
-            videos.push({ mesh: face, hls: it.hls, x: cx, z: cz, el: null, tex: null });
-            const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); videos[videos.length - 1].badge = play;
-          }
-          tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, ar: w / h, project: proj });
-        }else tag(g, { kind: 'words', lines: kind === 'title' ? [{ h: true, text: it.title }, { text: it.tags || '' }] : it.lines, project: proj });
-        s += w + .45;
-      }
+  const BIG = it => it.t === 'img' && Math.max(it.w, it.h) >= 1500 && Math.min(it.w, it.h) >= 800 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || ''));
+  // look at a small copy: see-through anywhere, or mostly one flat colour (a logo, a type card)?
+  async function fitForWall(it){
+    if(it.t === 'video') return !!(it.hls || it.poster);
+    const im = await img(sized(it.src, 100)); if(!im) return false;
+    try{
+      const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 48, 48);
+      const d = x.getImageData(0, 0, 48, 48).data, bins = new Map(); let n = 0;
+      for(let i = 0; i < d.length; i += 4){ if(d[i + 3] < 245) return false; const k = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | d[i + 2] >> 4; bins.set(k, (bins.get(k) || 0) + 1); n++; }
+      const counts = [...bins.values()].sort((p, q) => q - p), main = counts[0] / n, real = counts.filter(c => c / n > .01).length;
+      return !(main > .6 && real <= 6);
+    }catch(e){ return true; } // (couldn't look: hang it anyway)
+  }
+  async function hangGallery(list){
+    const runs = [...office.galleryRuns(0), ...office.galleryRuns(1)], maxPieces = touchFirst ? 8 : 16;
+    // each case study's candidates, videos first, then its big pictures in page order (checked a few at a time)
+    const queues = list.map(proj => {
+      const its = (proj.page && proj.page.items) || [];
+      return { proj, todo: [...its.filter(i => i.t === 'video' && (i.hls || i.poster)), ...its.filter(BIG)] };
     });
+    const next = async q => { while(q.todo.length){ const it = q.todo.shift(); if(await fitForWall(it)) return it; } return null; };
+    let r = 0, s = .2, pieces = 0;
+    const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
+    const lookahead = await Promise.all(queues.map(next)); // (the first round, checked all at once)
+    fill: for(let round = 0; round < 6; round++){
+      let any = false;
+      for(let qi = 0; qi < queues.length; qi++){
+        const q = queues[qi], it = round === 0 ? lookahead[qi] : await next(q); if(!it) continue; any = true;
+        const kind = it.t, ar = kind === 'video' ? (it.ar || 16 / 9) : it.w / it.h;
+        let h = 1.3, w = h * ar; if(w > 2.4){ w = 2.4; h = w / ar; }
+        while(r < runs.length && s + w > room() - .1){ r++; s = .2; }
+        if(r >= runs.length || pieces >= maxPieces) break fill;
+        const R = runs[r], L = room(), ux = (R.to[0] - R.from[0]) / L, uz = (R.to[1] - R.from[1]) / L, nx = Math.sin(R.ry), nz = Math.cos(R.ry);
+        const cx = R.from[0] + ux * (s + w / 2) + nx * .035, cz = R.from[1] + uz * (s + w / 2) + nz * .035, cy = 1.6;
+        const g = new THREE.Group(); g.position.set(cx, cy, cz); g.rotation.y = R.ry; G.add(g);
+        const mat = blank.clone(), face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(face);
+        g.updateMatrix(); for(const [bw, bh, bx, by] of [[w + .1, .05, 0, h / 2 + .025], [w + .1, .05, 0, -h / 2 - .025], [.05, h, w / 2 + .025, 0], [.05, h, -w / 2 - .025, 0]]) frameParts.push(new THREE.BoxGeometry(bw, bh, .035).translate(bx, by, -.015).applyMatrix4(g.matrix));
+        gTex.push({ mat, src: sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500), gif: kind === 'img' && /\.gif$/i.test(it.src) });
+        if(kind === 'video'){
+          videos.push({ mesh: face, hls: it.hls, x: cx, z: cz, el: null, tex: null });
+          const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); videos[videos.length - 1].badge = play;
+        }
+        tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, ar: w / h, project: q.proj });
+        s += w + .45; pieces++;
+      }
+      if(!any) break;
+    }
+    return pieces;
   }
   const galleryReady = site.then(async list => {
-    const top = list.slice(0, 2);
+    // the homepage's featured case studies (falling back to the newest on the Projects page)
+    let featured = [];
+    try{ featured = ((await getJSON('website?list=featured')).featured || []).map(sl => list.find(p => p.slug === sl)).filter(Boolean); }catch(e){}
+    const top = (featured.length ? featured : list).slice(0, 10);
     await Promise.all(top.map(async p => { p.page = await page(p.slug); }));
-    if(!top.length){ const v = vinyl([{ h: true, text: 'New work' }, { text: 'Coming soon.' }], 2.2); const m = new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat); const R = office.galleryRuns(0)[0]; m.position.set((R.from[0] + R.to[0]) / 2, 1.8, R.from[1] - .035); m.rotation.y = R.ry; G.add(m); return; }
-    hangGallery(top);
+    const n = top.length ? await hangGallery(top) : 0;
+    if(!n){ const v = vinyl([{ h: true, text: 'New work' }, { text: 'Coming soon.' }], 2.2); const m = new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat); const R = office.galleryRuns(0)[0]; m.position.set((R.from[0] + R.to[0]) / 2, 1.8, R.from[1] - .035); m.rotation.y = R.ry; G.add(m); }
     const fg = office.merge(frameParts); if(fg){ fg.computeBoundingSphere(); G.add(new THREE.Mesh(fg, frameMat)); }
   });
   // pictures load when you first get near the gallery; videos play (muted) when you're close, one at a time
   let gLoaded = false, hlsMod = null;
   const inGallery = () => office.inGallery(player.x, player.z) || office.galleryAmount(player.x, player.z) > 0;
-  function loadGallery(){
+  function loadGallery(){ // (GIFs: a frame from a third of the way in, past any fade from blank)
     gLoaded = true;
-    for(const g of gTex) img(g.src).then(im => { if(!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.needsUpdate = true; g.mat.map = t; g.mat.color.set('#ffffff'); g.mat.needsUpdate = true; });
+    for(const g of gTex) (g.gif ? still(g.src) : img(g.src)).then(im => { if(!im) return; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = maxAniso; t.needsUpdate = true; g.mat.map = t; g.mat.color.set('#ffffff'); g.mat.needsUpdate = true; });
   }
   async function startVideo(v){
     if(v.el) { v.el.play().catch(() => {}); return; }
