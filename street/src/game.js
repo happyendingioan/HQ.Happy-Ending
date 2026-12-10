@@ -281,7 +281,7 @@ function stepCrowd(dt) {
 }
 
 // ------------------------------------------------------------------ camera & input
-const C = { yaw: 0, pitch: 0.18, dist: 4.6, want: 4.6, mode: 'third' };
+const C = { yaw: 0, pitch: 0, dist: 0, want: 0, mode: 'first', foot: 'first' };   // first person to start, like the office (foot: the on-foot view to come back to)
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -323,12 +323,13 @@ let lookT = 0;
 function look(dx, dy) { lookT = performance.now(); C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.45 : 1.25); }
 
 function toggleAerial() {
-  if (C.mode === 'aerial') { Object.assign(C, { mode: 'third', want: 4.6, pitch: 0.18 }); }
-  else { Object.assign(C, { mode: 'aerial', want: 150, pitch: 0.95 }); document.exitPointerLock?.(); }
+  if (C.mode === 'aerial') { Object.assign(C, C.foot === 'first' && !driving ? { mode: 'first', want: 0, pitch: 0 } : { mode: 'third', want: 4.6, pitch: 0.18 }); }
+  else { if (C.mode !== 'aerial' && !driving) C.foot = C.mode; Object.assign(C, { mode: 'aerial', want: 150, pitch: 0.95 }); document.exitPointerLock?.(); }
   syncButtons();
 }
 function toggleFirst() {
   if (C.mode === 'first') Object.assign(C, { mode: 'third', want: 4.6 }); else Object.assign(C, { mode: 'first', want: 0, pitch: 0 });
+  if (!driving) C.foot = C.mode;
   syncButtons();
 }
 // face the office marker from wherever has the most open space behind the camera
@@ -342,8 +343,8 @@ function spawnSpot() {
   }
   return best || { x: HOME.x, z: HOME.z, yaw: 0 };
 }
-const SPAWN = { x: -19.9, z: -14.1, yaw: 0 }; // New Inn Yard, by the studios' door and the street sign, looking at them
-function goHome(quiet) { const s = blocked(SPAWN.x, SPAWN.z, PAVE) ? spawnSpot() : SPAWN; Object.assign(P, { x: s.x, z: s.z, y: floorAt(s.x, s.z, 0), vy: 0, heading: s.yaw + Math.PI }); Object.assign(C, { yaw: s.yaw, pitch: 0.2 }); if (!quiet) toast('Back on New Inn Yard'); }
+const SPAWN = { x: -22.4, z: -11.9, yaw: -0.38 }; // New Inn Yard, a few steps back from the studios' door, looking at it (first person)
+function goHome(quiet) { const s = blocked(SPAWN.x, SPAWN.z, PAVE) ? spawnSpot() : SPAWN; Object.assign(P, { x: s.x, z: s.z, y: floorAt(s.x, s.z, 0), vy: 0, heading: s.yaw + Math.PI }); Object.assign(C, { yaw: s.yaw, pitch: C.mode === 'first' ? 0 : 0.2 }); if (!quiet) toast('Back on New Inn Yard'); }
 function syncButtons() { $('#bAerial').classList.toggle('on', C.mode === 'aerial'); $('#bFirst').classList.toggle('on', C.mode === 'first'); }
 const BACK = document.documentElement.dataset.back || '';
 let nearDoor = false;
@@ -356,7 +357,7 @@ let driving = null, carNear = null, shownDriving = false, carCtl = null, wasHand
 function nearCar() { if (!traffic) return null; let best = null, bd = 2.2; for (const c of traffic.cars) { const d = Math.hypot(c.x - P.x, c.z - P.z) - c.len / 2; if (d < bd) { bd = d; best = c; } } return best; }
 function getIn(c) {
   traffic.loosen(c); driving = c; c.mode = 'player'; c.state = null;
-  if (C.mode === 'first') toggleFirst();
+  const foot = C.mode === 'aerial' ? C.foot : C.mode; if (C.mode === 'first') toggleFirst(); C.foot = foot;   // (drive from behind; back to this view after)
   CARSND.getIn(c); $('#bJump').textContent = 'Brake';
   toast(touch ? 'Driving: the stick to go and steer, Brake for the handbrake' : 'Driving: W/S go and brake, A/D steer, Space handbrake, Q horn, E get out');
 }
@@ -368,6 +369,7 @@ function getOut() {
   CARSND.getOut(c); $('#bJump').textContent = 'Jump';
   Object.assign(P, { x: s[0], z: s[1], y: floorAt(s[0], s[1], 0), vy: 0, heading: c.h + Math.PI / 2, speed: 0 });
   camera.fov = 62; camera.updateProjectionMatrix();
+  if (C.foot === 'first' && C.mode === 'third') toggleFirst();
 }
 function drive(dt) { // read the controls (the physics runs in traffic.update)
   const c = driving, K = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;

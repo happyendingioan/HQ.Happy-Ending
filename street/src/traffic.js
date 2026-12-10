@@ -189,7 +189,7 @@ export async function makeTraffic({ scene, S, base, prep, count = 44, NIGHT, env
     } else [x, z, h] = at(c.lane, c.s);
     c.x = x; c.z = z; c.h = h;
   };
-  cars.forEach((c) => { place(c); c.y = env.ground(c.x, c.z); });
+  cars.forEach((c) => { if (c.lane) place(c); c.y = env.ground(c.x, c.z); }); // (parked cars are already where they are)
 
   // ---- coming loose: hit a car in its lane and it becomes a physical car
   function loosen(c) {
