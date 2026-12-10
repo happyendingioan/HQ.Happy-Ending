@@ -668,7 +668,7 @@ export function buildOffice(ctx){
     const xr = GALLERY.x1 - T / 2 - .02;
     return i === 0 ? [{ from: [GALLERY.x1 - .5, zb], to: [GALLERY.x0 + .5, zb], ry: Math.PI }]          // the back wall, facing you as you come in
          : i === 1 ? [{ from: [xl, GALLERY.z1 - .5], to: [xl, GALLERY.z0 + .5], ry: Math.PI / 2 }]       // the left-hand wall
-                   : [{ from: [xr, GALLERY.z1 - .9], to: [xr, OFFICE.z1 + .4], ry: -Math.PI / 2 }];       // the right-hand wall (clear of the plant in the corner)
+                   : [{ from: [xr, OFFICE.z1 + .4], to: [xr, GALLERY.z1 - .9], ry: -Math.PI / 2 }];       // the right-hand wall, read from the way in (clear of the plant in the corner)
   }
   // how far into the gallery you are, 0 (outside) to 1 (well in): for its music
   const galleryAmount = (x, z) => x > GALLERY.x1 + .5 ? 0 : Math.max(0, Math.min(1, (z - 12.2) / 3));
