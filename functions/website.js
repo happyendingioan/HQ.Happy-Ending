@@ -9,6 +9,7 @@
 // Only pages on SITE are read. No storage needed (this lives outside /api on purpose).
 const SITE = 'https://www.happyendingagency.co.uk';
 const TTL = 60 * 60 * 4; // seconds
+// (if you change what this reads, bump the &v= here and WEB_V in lobby.js together, so browsers fetch it afresh)
 
 export async function onRequestGet({ request, waitUntil }) {
   const url = new URL(request.url);

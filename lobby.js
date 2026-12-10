@@ -32,11 +32,13 @@ export function makeLobby(ctx){
     return imgCache.get(src);
   }
   const pages = {};
-  const page = slug => pages[slug] ||= getJSON('website?page=' + encodeURIComponent(slug)).catch(() => null);
+  // WEB_V: bump it whenever functions/website.js changes what it reads, so browsers don't keep using what they saved before
+  const WEB_V = 5;
+  const page = slug => pages[slug] ||= getJSON('website?page=' + encodeURIComponent(slug) + '&v=' + WEB_V).catch(() => null);
   let projects = [];
   const firstImage = p => p && (p.items.find(i => i.t === 'img') || p.items.find(i => i.t === 'video' && i.poster));
   const site = (async () => {
-    try{ projects = (await getJSON('website?list=projects')).projects || []; }catch(e){ projects = []; }
+    try{ projects = (await getJSON('website?list=projects&v=' + WEB_V)).projects || []; }catch(e){ projects = []; }
     // the banner of each project: the first picture on its page (the thumbnails on the Projects page are mostly GIFs)
     await Promise.all(projects.slice(0, 8).map(async p => { const pg = await page(p.slug), f = firstImage(pg); p.banner = f ? sized(f.src || f.poster, 750) : null; }));
     return projects;
