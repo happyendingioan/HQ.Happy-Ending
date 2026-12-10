@@ -281,7 +281,8 @@ function stepCrowd(dt) {
 }
 
 // ------------------------------------------------------------------ camera & input
-const C = { yaw: 0, pitch: 0, dist: 0, want: 0, mode: 'first', foot: 'first' };   // first person to start, like the office (foot: the on-foot view to come back to)
+const C = { yaw: 0, pitch: 0, dist: 0, want: 0, mode: 'first', foot: 'first' };
+const AERIAL = 26;   // the top-down view's height to start with (scroll to change)   // first person to start, like the office (foot: the on-foot view to come back to)
 const keys = new Set();
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -318,13 +319,17 @@ addEventListener('pointermove', (e) => {
   if (document.pointerLockElement === cv) look(e.movementX, e.movementY);
   else if (dragging) { look(e.clientX - lx, e.clientY - ly); lx = e.clientX; ly = e.clientY; }
 });
-cv.addEventListener('wheel', (e) => { C.want = THREE.MathUtils.clamp(C.want * (1 + Math.sign(e.deltaY) * 0.12), C.mode === 'aerial' ? 30 : 1.8, C.mode === 'aerial' ? 320 : 14); e.preventDefault(); }, { passive: false });
+cv.addEventListener('wheel', (e) => {
+  if (C.mode === 'aerial') { C.aerial = THREE.MathUtils.clamp((C.aerial || AERIAL) * (1 + Math.sign(e.deltaY) * 0.12), 9, 320); if (!driving) C.want = C.aerial; }   // (top-down: 9 m up to the whole map)
+  else C.want = THREE.MathUtils.clamp(C.want * (1 + Math.sign(e.deltaY) * 0.12), 1.8, 14);
+  e.preventDefault();
+}, { passive: false });
 let lookT = 0;
-function look(dx, dy) { lookT = performance.now(); C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.45 : 1.25); }
+function look(dx, dy) { lookT = performance.now(); C.yaw -= dx * 0.0032; C.pitch = THREE.MathUtils.clamp(C.pitch + dy * 0.0028, C.mode === 'aerial' ? 0.35 : -0.6, C.mode === 'aerial' ? 1.53 : 1.25); }
 
 function toggleAerial() {
-  if (C.mode === 'aerial') { Object.assign(C, C.foot === 'first' && !driving ? { mode: 'first', want: 0, pitch: 0 } : { mode: 'third', want: 4.6, pitch: 0.18 }); }
-  else { if (C.mode !== 'aerial' && !driving) C.foot = C.mode; Object.assign(C, { mode: 'aerial', want: 150, pitch: 0.95 }); document.exitPointerLock?.(); }
+  if (C.mode === 'aerial') { Object.assign(C, C.foot === 'first' && !driving ? { mode: 'first', want: 0, pitch: 0 } : { mode: 'third', want: driving ? driving.len + 2.4 : 4.6, pitch: 0.18 }); }
+  else { if (!driving) C.foot = C.mode; Object.assign(C, { mode: 'aerial', want: C.aerial || AERIAL, pitch: 1.53 }); document.exitPointerLock?.(); }   // GTA 2: straight down, close in
   syncButtons();
 }
 function toggleFirst() {
@@ -370,6 +375,7 @@ function getOut() {
   Object.assign(P, { x: s[0], z: s[1], y: floorAt(s[0], s[1], 0), vy: 0, heading: c.h + Math.PI / 2, speed: 0 });
   camera.fov = 62; camera.updateProjectionMatrix();
   if (C.foot === 'first' && C.mode === 'third') toggleFirst();
+  if (C.mode === 'aerial') C.want = C.aerial || AERIAL;
 }
 function drive(dt) { // read the controls (the physics runs in traffic.update)
   const c = driving, K = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;
@@ -386,6 +392,7 @@ function followCar(dt) { // after the physics: you're where the car is, the came
   Object.assign(P, { x: c.x, z: c.z, y: c.y, vy: 0, heading: c.h, speed: 0, grounded: true });
   me.root.visible = false;
   const sp = Math.hypot(c.vx, c.vz);
+  if (C.mode === 'aerial') C.want = (C.aerial || AERIAL) + Math.min(34, sp * 0.9);   // top-down: pull up as you speed up, like GTA 2
   if (C.mode === 'third') { // chase camera, unless you've just looked round with the mouse or thumb
     C.want = c.len + 2.4;
     if (performance.now() - lookT > 1500 && sp > 0.5) { let d = (c.h + Math.PI) - C.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); C.yaw += d * Math.min(1, dt * 2.2); }
@@ -587,7 +594,7 @@ function step(dt) {
   let iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) + stick.y;
   const il = Math.hypot(ix, iz); if (il > 1) { ix /= il; iz /= il; }
   const run = runLock !== (keys.has('ShiftLeft') || keys.has('ShiftRight')) || (touch && il > 0.92);
-  const top = C.mode === 'aerial' ? 12 : run ? 5.4 : 1.9;
+  const top = run ? 5.4 : 1.9;
   const s = Math.sin(C.yaw), c = Math.cos(C.yaw);
   const vx = (ix * c + iz * s) * top, vz = (-ix * s + iz * c) * top;
   const moving = il > 0.05;
@@ -637,7 +644,7 @@ function step(dt) {
   sprayFrame(dt);
   const sk = SKY.update(dt, camera, P); POST.grade(SKY.state.grade); AUDIO.update(dt, { day: SKY.state.day, rain: SKY.state.wet, hour: sk.h });
   { // keep the shadow map centred ahead of you, snapped to whole texels so edges don't shimmer as you move
-    const span = C.mode === 'aerial' ? 230 : SPAN;
+    const span = C.mode === 'aerial' ? THREE.MathUtils.clamp(C.dist * 1.4, SPAN, 230) : SPAN;
     if (sun.shadow.camera.right !== span) { Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); sun.shadow.camera.updateProjectionMatrix(); }
     const fx = C.mode === 'aerial' ? 0 : -Math.sin(C.yaw) * span * 0.45, fz = C.mode === 'aerial' ? 0 : -Math.cos(C.yaw) * span * 0.45, tex = (2 * span) / SH;
     const cx = Math.round((P.x + fx) / tex) * tex, cz = Math.round((P.z + fz) / tex) * tex;
@@ -648,7 +655,7 @@ function step(dt) {
   const gem = marker.getObjectByName('gem'); gem.rotation.y += dt * 1.6; gem.position.y = 2.7 + Math.sin(performance.now() / 500) * 0.15;
 
   const nd = !!BACK && Math.hypot(P.x - HOME.x, P.z - HOME.z) < 3.2 && C.mode !== 'aerial';
-  const cn = !driving && C.mode !== 'aerial' ? nearCar() : null;
+  const cn = !driving ? nearCar() : null;   // (from the top-down view too)
   if (cn !== carNear || !!driving !== shownDriving) { carNear = cn; shownDriving = !!driving; $('#bCar').hidden = !carNear && !driving; $('#bCar').classList.toggle('drv', !!driving); $('#bCar').textContent = (driving ? 'Get out' : 'Get in') + (touch ? '' : ' (E)'); }
   if (nd !== nearDoor) { nearDoor = nd; $('#bIn').hidden = !nd || !!carNear || !!driving; }
   const nc = !driving && C.mode !== 'aerial' && Math.hypot(P.x - CANS.x, P.z - CANS.z) < 2.4;
