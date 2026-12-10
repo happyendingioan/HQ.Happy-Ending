@@ -213,7 +213,9 @@ export function makeLobby(ctx){
     let pieces = 0;
     for(const [n, proj] of list.slice(0, 3).entries()){
       const runs = office.galleryRuns(n), its = (proj.page && proj.page.items) || [], maxMedia = touchFirst ? 5 : 9;
-      const todo = [...its.filter(MOVING), ...its.filter(BIG)];
+      // the case study's own videos first (video blocks, Vimeo/YouTube), then GIFs, then background loops, then big pictures
+      const rank = i => i.t === 'video' && !i.bg ? 0 : i.t === 'embed' ? 0 : isGif(i) ? 1 : 2;
+      const todo = [...its.filter(MOVING).map((it, k) => ({ it, k })).sort((p, q) => rank(p.it) - rank(q.it) || p.k - q.k).map(o => o.it), ...its.filter(BIG)];
       let r = 0, s = .2, media = 0;
       const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
       const place = (w, h, cy) => {
