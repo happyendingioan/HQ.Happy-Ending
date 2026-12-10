@@ -14,12 +14,12 @@ export async function onRequestGet({ request, waitUntil }) {
   const url = new URL(request.url);
   const list = url.searchParams.get('list'), page = (url.searchParams.get('page') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80);
   if (!list && !page) return json({ error: 'say which: ?list=projects or ?page=slug' }, 400);
-  const cache = caches.default, key = new Request(url.origin + '/website?' + (list ? 'list=projects' : 'page=' + page) + '&v=4');
+  const cache = caches.default, key = new Request(url.origin + '/website?' + (list ? 'list=projects' : 'page=' + page) + '&v=5');
   const hit = await cache.match(key); if (hit) return hit;
   let body;
   try {
     const parsed = await read(SITE + '/' + (list ? 'projects' : page));
-    body = list ? { projects: projectList(parsed) } : { slug: page, title: parsed.title, items: pageItems(parsed) };
+    body = list ? { projects: projectList(parsed) } : { slug: page, title: parsed.title, items: await withPosters(pageItems(parsed)) };
   } catch (e) { return json({ error: 'could not read the website', detail: String(e && e.message || e) }, 502); }
   const res = json(body, 200, { 'cache-control': `public, max-age=${TTL}` });
   waitUntil(cache.put(key, res.clone()));
@@ -55,6 +55,15 @@ async function read(href) {
         const v = JSON.parse(unesc(el.getAttribute('data-config-video')) || '{}'), base = v.alexandriaUrl || '';
         if (base) here().items.push({ t: 'video', hls: base.replace('{variant}', 'playlist.m3u8'), poster: base.replace('{variant}', 'thumbnail'), ar: v.aspectRatio || 16 / 9 });
       } catch (e) {}
+    } })
+    .on('main [data-config-native-video]', { element(el){ // background videos (a section's moving backdrop)
+      try {
+        const v = JSON.parse(unesc(el.getAttribute('data-config-native-video')) || '{}'), base = v.alexandriaUrl || '';
+        if (base) here().items.push({ t: 'video', hls: base.replace('{variant}', 'playlist.m3u8'), poster: base.replace('{variant}', 'thumbnail'), ar: v.aspectRatio || 16 / 9, bg: true });
+      } catch (e) {}
+    } })
+    .on('main iframe', { element(el){ // embedded players (Vimeo / YouTube), straight in the page
+      const src = unesc(el.getAttribute('src') || el.getAttribute('data-src') || ''); if (/player\.vimeo\.com|youtube(-nocookie)?\.com\/embed/.test(src)) here().items.push({ t: 'embed', src });
     } })
     .on('main [data-html]', { element(el){ // embedded videos (YouTube / Vimeo)
       const m = unesc(el.getAttribute('data-html')).match(/src="([^"]+)"/); if (m && /youtube|vimeo/.test(m[1])) here().items.push({ t: 'embed', src: unesc(m[1]) });
@@ -101,6 +110,24 @@ function pageItems(page) {
     items.push(i);
   }
   return items.slice(0, 80);
+}
+
+/* embedded videos: a still for each (Vimeo's own thumbnail, or YouTube's), and its shape */
+async function withPosters(items) {
+  const embeds = items.filter(i => i.t === 'embed').slice(0, 16);
+  await Promise.all(embeds.map(async it => {
+    try {
+      const u = new URL(it.src);
+      if (/vimeo/.test(u.host)) {
+        const id = u.pathname.split('/').pop(), h = u.searchParams.get('h');
+        const r = await fetch('https://vimeo.com/api/oembed.json?width=1280&url=' + encodeURIComponent('https://vimeo.com/' + id + (h ? '/' + h : '')), { cf: { cacheTtl: 86400 } });
+        if (r.ok) { const j = await r.json(); it.poster = j.thumbnail_url || ''; it.ar = j.width && j.height ? j.width / j.height : 16 / 9; it.title = j.title || ''; }
+      } else {
+        const id = u.pathname.split('/').pop(); it.poster = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'; it.ar = 16 / 9;
+      }
+    } catch (e) {}
+  }));
+  return items;
 }
 
 function json(data, status = 200, headers = {}) {

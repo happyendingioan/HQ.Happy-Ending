@@ -140,8 +140,9 @@ THE GALLERY (in the office)
   Three projects from the website, a wall each, picked in hallway/hallway.js (gallery: [...], by their web address):
   now Red Nose Day 2026 on the back wall, BBC Cricket on the left-hand wall and Red Bull London on the right-hand wall.
   Leave the list empty for the newest three on the Projects page. Read live by functions/website.js (cached a few
-  hours). Each wall starts with the project's name, then its videos, then its big pictures in page order until the
-  wall is full. Left out: client logos and small page details: pictures under 1500 px on the long side or 800 on the
+  hours). Each wall starts with the project's name, then its moving pictures (the website's videos, background videos
+  too; embedded Vimeo/YouTube videos, shown as a still with a play badge, click to watch; big GIFs, which play when
+  you're close), then its big still pictures, each in page order, until the wall is full. Left out: client logos and small page details: pictures under 1500 px on the long side or 800 on the
   short, anything with 'logo' in its name or alt text, anything see-through, and flat logo-like graphics (one colour
   filling most of it). No paragraphs of text. Click a piece to see it big, with a link to the project. Tune it in
   lobby.js (BIG and fitForWall).

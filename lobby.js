@@ -80,6 +80,7 @@ export function makeLobby(ctx){
   @media (max-width:760px){.bro .pg:nth-child(2){display:none}}
   .look{max-width:92vw;max-height:84vh;display:flex;flex-direction:column;gap:12px;align-items:center}
   .look img,.look video{max-width:92vw;max-height:72vh;box-shadow:0 20px 60px #000;background:#000}
+  .look iframe{width:min(92vw,calc(72vh * var(--ar,1.778)));aspect-ratio:var(--ar,1.778);max-height:72vh;border:0;box-shadow:0 20px 60px #000;background:#000}
   .look .txt{background:#f2f0ea;color:#17171a;padding:28px 34px;max-width:720px;font-size:18px;line-height:1.5;max-height:70vh;overflow:auto}
   .look .txt h2{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppercase;font-size:40px;margin:0 0 10px}
   .look .meta{display:flex;gap:16px;align-items:center;font-size:14px}
@@ -161,12 +162,13 @@ export function makeLobby(ctx){
 
   /* ---------- the gallery: three projects, a wall each: their videos and big pictures ---------- */
   // The projects are picked in hallway/hallway.js (gallery: [...]): back wall, left wall, right wall (the newest three on
-  // the Projects page if none are picked). Each wall starts with the project's name, then its
-  // videos, then its big pictures (in page order) until the wall is full. Left out: client logos and small page details
+  // the Projects page if none are picked). Each wall starts with the project's name, then its moving pictures (videos,
+  // embedded videos, big GIFs), then its big still pictures (each in page order) until the wall is full. Left out: client logos and small page details
   // (anything small, with 'logo' in its name, see-through, or mostly one flat colour). Click one for its project.
   const G = office.galleryGroup, pickables = [office.brochure, office.glassDoors];
   const gTex = []; // { mat, src } to load when you first come near
   const videos = []; // { mesh, hls, poster, el, tex, x, z }
+  const gifs = []; // { mat, src, x, z }: animated on the wall when you're close
   const frameMat = new THREE.MeshStandardMaterial({ color: '#17171a', roughness: .5 });
   const blank = new THREE.MeshBasicMaterial({ color: '#e4e2dc' });
   const tag = (o, thing) => { o.traverse(m => { m.userData.lobby = thing; }); pickables.push(o); return o; };
@@ -189,11 +191,16 @@ export function makeLobby(ctx){
     return { mat: new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false }), w, h: c.height / px };
   }
   const frameParts = [];
-  const BIG = it => it.t === 'img' && Math.max(it.w, it.h) >= 1500 && Math.min(it.w, it.h) >= 800 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || ''));
+  // moving pictures go up first: videos (the website's own, background ones too), embedded Vimeo/YouTube players (as a
+  // still with a play badge; click to watch) and big GIFs; then the big still pictures, if there's room
+  const isGif = it => it.t === 'img' && /\.gif$/i.test(it.src);
+  const MOVING = it => (it.t === 'video' && (it.hls || it.poster)) || (it.t === 'embed' && it.poster)
+    || (isGif(it) && Math.max(it.w, it.h) >= 1000 && Math.min(it.w, it.h) >= 540 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || '')));
+  const BIG = it => it.t === 'img' && !isGif(it) && Math.max(it.w, it.h) >= 1500 && Math.min(it.w, it.h) >= 800 && it.w / it.h > .45 && it.w / it.h < 2.6 && !/logo/i.test(it.src + ' ' + (it.alt || ''));
   // look at a small copy: see-through anywhere, or mostly one flat colour (a logo, a type card)?
   async function fitForWall(it){
-    if(it.t === 'video') return !!(it.hls || it.poster);
-    const im = await img(sized(it.src, 100)); if(!im) return false;
+    if(it.t === 'video' || it.t === 'embed') return !!(it.hls || it.poster);
+    const im = isGif(it) ? await still(sized(it.src, 100)) : await img(sized(it.src, 100)); if(!im) return false; // (a GIF: a frame from a third of the way in)
     try{
       const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, 48, 48);
       const d = x.getImageData(0, 0, 48, 48).data, bins = new Map(); let n = 0;
@@ -206,7 +213,7 @@ export function makeLobby(ctx){
     let pieces = 0;
     for(const [n, proj] of list.slice(0, 3).entries()){
       const runs = office.galleryRuns(n), its = (proj.page && proj.page.items) || [], maxMedia = touchFirst ? 5 : 9;
-      const todo = [...its.filter(i => i.t === 'video' && (i.hls || i.poster)), ...its.filter(BIG)];
+      const todo = [...its.filter(MOVING), ...its.filter(BIG)];
       let r = 0, s = .2, media = 0;
       const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
       const place = (w, h, cy) => {
@@ -225,17 +232,19 @@ export function makeLobby(ctx){
         const batch = todo.splice(0, 4), ok = await Promise.all(batch.map(fitForWall));
         for(let k = 0; k < batch.length && media < maxMedia; k++){
           if(!ok[k]) continue;
-          const it = batch[k], kind = it.t, ar = kind === 'video' ? (it.ar || 16 / 9) : it.w / it.h;
+          const it = batch[k], kind = it.t, ar = kind === 'video' || kind === 'embed' ? (it.ar || 16 / 9) : it.w / it.h;
           let h = 1.3, w = h * ar; if(w > 2.4){ w = 2.4; h = w / ar; }
           const g = place(w, h, 1.6); if(!g){ todo.length = 0; break; }
           const mat = blank.clone(), face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(face);
           g.updateMatrix(); for(const [bw, bh, bx, by] of [[w + .1, .05, 0, h / 2 + .025], [w + .1, .05, 0, -h / 2 - .025], [.05, h, w / 2 + .025, 0], [.05, h, -w / 2 - .025, 0]]) frameParts.push(new THREE.BoxGeometry(bw, bh, .035).translate(bx, by, -.015).applyMatrix4(g.matrix));
-          gTex.push({ mat, src: sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500), gif: kind === 'img' && /\.gif$/i.test(it.src) });
+          gTex.push({ mat, src: kind === 'embed' ? it.poster : sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500), gif: isGif(it) });
+          if(isGif(it)) gifs.push({ mat, src: sized(it.src, 750), x: g.position.x, z: g.position.z, on: false });
+          if(kind === 'embed'){ const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); }
           if(kind === 'video'){
             videos.push({ mesh: face, hls: it.hls, x: g.position.x, z: g.position.z, el: null, tex: null });
             const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); videos[videos.length - 1].badge = play;
           }
-          tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, ar: w / h, project: proj });
+          tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, embed: kind === 'embed' ? it.src : null, ar: w / h, project: proj });
           media++; pieces++;
         }
       }
@@ -273,11 +282,35 @@ export function makeLobby(ctx){
     el.play().catch(() => {});
   }
   function stopVideo(v){ if(v.el) v.el.pause(); }
+  // a GIF on the wall plays while you're close (where the browser can decode GIFs frame by frame; elsewhere it's a still)
+  async function playGif(g){
+    g.on = true;
+    if(!('ImageDecoder' in window) || g.running) return;
+    g.running = true;
+    try{
+      if(!g.dec){
+        const r = await fetch(g.src), type = (r.headers.get('content-type') || 'image/gif').split(';')[0]; if(!await ImageDecoder.isTypeSupported(type)) return;
+        g.dec = new ImageDecoder({ data: r.body, type }); await g.dec.tracks.ready; await g.dec.completed.catch(() => {});
+        g.n = g.dec.tracks.selectedTrack ? g.dec.tracks.selectedTrack.frameCount : 1; g.i = Math.floor(g.n / 3);
+      }
+      if(g.n < 2) return;
+      while(g.on){
+        const { image } = await g.dec.decode({ frameIndex: g.i });
+        if(!g.cv){ g.cv = document.createElement('canvas'); g.cv.width = image.displayWidth; g.cv.height = image.displayHeight; g.tex = new THREE.CanvasTexture(g.cv); g.tex.colorSpace = THREE.SRGBColorSpace; g.tex.anisotropy = maxAniso; }
+        g.cv.getContext('2d').drawImage(image, 0, 0); g.tex.needsUpdate = true;
+        if(g.mat.map !== g.tex){ g.mat.map = g.tex; g.mat.color.set('#ffffff'); g.mat.needsUpdate = true; }
+        const ms = Math.max(30, (image.duration || 80000) / 1000); image.close();
+        g.i = (g.i + 1) % g.n; await new Promise(res => setTimeout(res, ms));
+      }
+    }catch(e){ g.on = false; }
+    finally{ g.running = false; }
+  }
   let nearV = null;
   function updateGallery(){
     if(!inGallery()){ if(nearV){ stopVideo(nearV); nearV = null; } return; }
     if(!gLoaded) loadGallery();
     if(touchFirst) return; // phones: pictures only on the wall; tap one to watch it
+    for(const g of gifs){ const near = Math.hypot(g.x - player.x, g.z - player.z) < 7; if(near && !g.on) playGif(g); else if(!near) g.on = false; }
     let best = null, bd = 5.5;
     for(const v of videos){ const d = Math.hypot(v.x - player.x, v.z - player.z); if(d < bd){ bd = d; best = v; } }
     if(best !== nearV){ if(nearV) stopVideo(nearV); nearV = best; if(best) startVideo(best); }
@@ -286,6 +319,10 @@ export function makeLobby(ctx){
   async function openPiece(p){
     const link = `<div class="meta"><span>${esc(p.project.title)}</span><a href="${SITE}/${esc(p.project.slug)}" target="_blank" rel="noopener">See the project ↗</a></div>`;
     if(p.kind === 'img') openOv(`<div class="look"><img src="${esc(sized(p.src, 2500))}" alt="">${link}</div>`);
+    else if(p.kind === 'embed'){
+      const u = new URL(p.embed); u.searchParams.set('autoplay', '1');
+      openOv(`<div class="look"><iframe src="${esc(u.href)}" style="--ar:${(+p.ar || 16 / 9).toFixed(3)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>${link}</div>`);
+    }
     else if(p.kind === 'words') openOv(`<div class="look"><div class="txt">${p.lines.map(l => l.h ? `<h2>${esc(l.text)}</h2>` : `<p>${esc(l.text)}</p>`).join('')}</div>${link}</div>`);
     else {
       openOv(`<div class="look"><video controls autoplay playsinline poster="${esc(sized(p.src, 1500))}"></video>${link}</div>`);
