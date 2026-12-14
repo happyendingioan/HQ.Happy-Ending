@@ -149,8 +149,11 @@ THE GALLERY (in the office)
   lobby.js (BIG and fitForWall).
 
 PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
-  The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet (when,
-  name, email, portfolio link, message, country). To connect the sheet (once):
+  The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet,
+  "Happy Rooms – Portfolio Drop-offs" (when, name, email, portfolio link, message, country), newest at the top. The
+  last three columns are for you: Rating (★ to ★★★★★), Skills (pick from the list; tick "Allow multiple selections"
+  in its Data validation to pick several) and Notes. Use the filter buttons on the header row to sort and filter by
+  any of them. To connect the sheet (once):
     1. Open the sheet, then Extensions > Apps Script. Replace what's there with sheet/portfolio-apps-script.gs. Save.
     2. Deploy > New deployment > type Web app. Execute as: Me. Who has access: Anyone. Deploy, allow it, and copy the
        web app URL.
