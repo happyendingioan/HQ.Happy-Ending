@@ -148,6 +148,20 @@ THE GALLERY (in the office)
   filling most of it). No paragraphs of text. Click a piece to see it big, with a link to the project. Tune it in
   lobby.js (BIG and fitForWall).
 
+PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
+  The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet (when,
+  name, email, portfolio link, message, country). To connect the sheet (once):
+    1. Open the sheet, then Extensions > Apps Script. Replace what's there with sheet/portfolio-apps-script.gs. Save.
+    2. Deploy > New deployment > type Web app. Execute as: Me. Who has access: Anyone. Deploy, allow it, and copy the
+       web app URL.
+    3. In the Cloudflare dashboard (Workers & Pages > hq-happyending > Settings > Variables and Secrets) add a secret
+       called PORTFOLIO_SHEET_URL with that URL, for Production (and Preview if you want to try it there). Redeploy.
+  Until then (or if Google's down) drop-offs are kept in the site's own storage as a backup (KV, 'portfolio:' keys),
+  so nothing's lost. functions/api/portfolio.js does the work, with a hidden box to catch robots and one drop-off a
+  minute from each connection.
+  The fax opens a new email in your own email app (like the computers' email), to hello@happyendingagency.co.uk, with
+  your message and name: you press send there, from your own account. The fax machine plays along.
+
 MOVING THE PICTURE, CARTOON FACES, SNAPSHOTS
   Move picture (in the call's menu): drag the background about, scroll or pinch to zoom, double-click to go
   back to automatic framing, Done to save it for everyone. By itself the picture frames itself around its faces.

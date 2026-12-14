@@ -2,7 +2,7 @@
   The Happy Rooms: little things to find and play with round the office (lobby.js sets them up, once office.js has
   loaded its furniture). Each one is clicked (or tapped), or used with E when you're near it and facing it.
 
-    the guest book     on the reception counter: drop off your portfolio (an email to hello@: "Portfolio Drop-off - name")
+    the guest book     on the reception counter: drop off your portfolio (a row in our Google Sheet: functions/api/portfolio.js)
     the desk phone     rings now and then: pick it up for a voicemail (read aloud, with subtitles)
     the vending machine  pay with a business card: a snack, a badge, or a spare life for Muddy on the arcade
     the mugs           every mug on the desks has a slogan: read them all
@@ -49,12 +49,11 @@ export function makeEggs(E){
     s.connect(f).connect(g).connect(dest || a.destination); s.start(a.currentTime + at);
   }
 
-  /* ---------- email, by FormSubmit (the first one ever sent to an address asks that inbox to OK the form, with an
-     "Activate Form" email; until someone clicks that, it says no; after that they all go straight through) ---------- */
-  async function sendMail(fields){
-    const r = await fetch('https://formsubmit.co/ajax/' + HELLO, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ _template: 'box', _captcha: 'false', ...fields }) });
-    const j = await r.json().catch(() => ({}));
-    if(!r.ok || String(j.success) === 'false'){ console.warn('FormSubmit:', r.status, j); throw new Error(j.message || 'busy'); }
+  // the portfolio drop-off: a row in our spreadsheet (functions/api/portfolio.js)
+  async function dropOff(fields){
+    const r = await fetch('api/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields) });
+    if(r.status === 429) throw new Error('slow down');
+    if(!r.ok) throw new Error('busy');
   }
   const css = document.createElement('style');
   css.textContent = `
@@ -93,7 +92,7 @@ export function makeEggs(E){
       const bad = await onsend.check(v); if(bad){ st.className = 'st bad'; st.textContent = bad; return; }
       btn.disabled = true; st.textContent = 'Sending…';
       try{ await onsend.send(v); closeOv(); onsend.done && onsend.done(v); }
-      catch(err){ btn.disabled = false; st.className = 'st bad'; st.innerHTML = /activat/i.test(err.message) ? `Nearly there: our inbox has to switch this form on first. Try again soon, or <a href="mailto:${HELLO}">email us</a>.` : `Couldn't send just now. Try again, or <a href="mailto:${HELLO}">email us</a>.`; }
+      catch(err){ btn.disabled = false; st.className = 'st bad'; st.innerHTML = /slow/i.test(err.message) ? `One at a time: give it a minute and try again.` : /activat/i.test(err.message) ? `Nearly there: our inbox has to switch this form on first. Try again soon, or <a href="mailto:${HELLO}">email us</a>.` : `Couldn't send just now. Try again, or <a href="mailto:${HELLO}">email us</a>.`; }
     };
     if(cls === 'book') btn.textContent = 'Drop it off ✎';
   }
@@ -125,9 +124,10 @@ export function makeEggs(E){
       <label for="gbName">Your name</label><input id="gbName" autocomplete="name" required>
       <label for="gbEmail">Your email</label><input id="gbEmail" type="email" autocomplete="email" required placeholder="you@example.com">
       <label for="gbLink">Portfolio and/or website</label><input id="gbLink" type="url" inputmode="url" placeholder="https://">
-      <label for="gbMsg">Your message</label><textarea id="gbMsg" placeholder="Hello! Here's what I do…"></textarea>`, {
+      <label for="gbMsg">Your message</label><textarea id="gbMsg" placeholder="Hello! Here's what I do…"></textarea>
+      <input id="gbWeb" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">`, {
       check: v => !v('gbName') ? 'What should we call you?' : !emailOk(v('gbEmail')) ? 'We need your email, so we can write back.' : (!v('gbLink') && v('gbMsg').length < 3) ? 'Add a link to your work, or a message.' : '',
-      send: v => sendMail({ _subject: 'Portfolio Drop-off - ' + v('gbName'), name: v('gbName'), email: v('gbEmail'), _replyto: v('gbEmail'), portfolio: v('gbLink') || '(none given)', message: v('gbMsg') || '(no message)' }),
+      send: v => dropOff({ name: v('gbName'), email: v('gbEmail'), portfolio: v('gbLink'), message: v('gbMsg'), website: v('gbWeb') }),
       done: v => { signed.push(v('gbName').slice(0, 22)); keep('guestbook', signed.slice(-20)); drawBook(); say(`Thanks, ${v('gbName').split(' ')[0]}! It's in the book. We'll be in touch.`, 3600); tone(880, 0, .1, { vol: .04 }); tone(1320, .1, .14, { vol: .04 }); },
     }), { r: 2.4 });
 

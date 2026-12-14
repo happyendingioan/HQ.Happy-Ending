@@ -342,8 +342,8 @@ export function makeLobby(ctx){
     office.SEATS.forEach((st, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.75, .5, .75), hit); m.position.set(st.x, .45, st.z); m.userData.lobby = 'seat:' + i; office.root.add(m); pickables.push(m); }); }
   office.ready.then(() => { const wb = office.whiteboard(); if(wb){ wb.userData.lobby = 'board'; pickables.push(wb); } });
 
-  /* ---------- the fax machine: fax Ross your ideas. Your email and a message, sent on to him (by FormSubmit: the first
-     one ever sent asks Ross, by email, to OK the form; after that they all go straight through) ---------- */
+  /* ---------- the fax machine: fax us your ideas. Your message goes into a new email in your own email app (like the
+     computers' email), to hello@, ready to send from your own account; the fax machine plays along ---------- */
   /* ---------- the little things to find and play with (eggs.js): each can be clicked (or tapped), or used with E when
      you're near it and facing it ---------- */
   const handlers = {}, near = [];
@@ -381,27 +381,17 @@ export function makeLobby(ctx){
   function openFax(){
     openOv(`<form class="fax" novalidate><div class="hd"><span>Fax · Happy Ending Agency</span><span>To: Happy Ending</span></div>
       <h2>Want to create something together?</h2><p>Fax us your ideas and let's talk!</p>
-      <label for="faxFrom">Your email</label><input id="faxFrom" type="email" autocomplete="email" required placeholder="you@example.com">
+      <label for="faxName">Your name</label><input id="faxName" autocomplete="name" placeholder="So we know who it's from">
       <label for="faxMsg">Your message</label><textarea id="faxMsg" required placeholder="We've got this idea…"></textarea>
-      <div class="row"><button class="send" type="submit">Send fax ☎</button><span class="faxst" role="status"></span></div></form>`, () => {}); // (keys go to the form: E doesn't close it)
-    const f = ov.querySelector('.fax'), from = f.querySelector('#faxFrom'), msg = f.querySelector('#faxMsg'), btn = f.querySelector('.send'), st = f.querySelector('.faxst');
-    setTimeout(() => from.focus(), 50);
-    f.onsubmit = async e => {
+      <div class="row"><button class="send" type="submit">Send fax ☎</button><span class="faxst" role="status">Opens your own email app, to send it from your account.</span></div></form>`, () => {}); // (keys go to the form: E doesn't close it)
+    const f = ov.querySelector('.fax'), name = f.querySelector('#faxName'), msg = f.querySelector('#faxMsg'), st = f.querySelector('.faxst');
+    setTimeout(() => name.focus(), 50);
+    f.onsubmit = e => {
       e.preventDefault(); st.className = 'faxst';
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from.value.trim())){ st.className = 'faxst bad'; st.textContent = 'We need your email, so we can write back.'; from.focus(); return; }
       if(msg.value.trim().length < 3){ st.className = 'faxst bad'; st.textContent = 'Say something first!'; msg.focus(); return; }
-      btn.disabled = true; st.textContent = 'Dialling…';
-      try{
-        const r = await fetch('https://formsubmit.co/ajax/' + FAX_TO, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ email: from.value.trim(), message: msg.value.trim(), _subject: 'A fax from The Happy Rooms', _replyto: from.value.trim(), _template: 'box', _captcha: 'false' }) });
-        const j = await r.json().catch(() => ({}));
-        if(!r.ok || String(j.success) === 'false'){ console.warn('FormSubmit:', r.status, j); throw new Error(j.message || 'busy'); }
-        closeOv(); sendFax();
-      }catch(err){
-        btn.disabled = false; st.className = 'faxst bad';
-        const mail = `<a href="mailto:${FAX_TO}?subject=${encodeURIComponent('Our idea')}&body=${encodeURIComponent(msg.value)}">email us</a>`;
-        st.innerHTML = /activat/i.test(err.message) ? `Nearly there: our inbox has to switch the fax on first. Try again soon, or ${mail} instead.` : `The line's busy. Try again, or ${mail} instead.`;
-      }
+      const who = name.value.trim(), subject = 'A fax from The Happy Rooms' + (who ? ' - ' + who : ''), body = msg.value.trim() + (who ? '\n\n' + who : '');
+      const a = document.createElement('a'); a.href = `mailto:${FAX_TO}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; a.click();
+      closeOv(); sendFax();
     };
   }
   // the fax going: the sheet feeds in, the screen counts it through, the old screech of the line
@@ -409,7 +399,7 @@ export function makeLobby(ctx){
   function sendFax(){
     const F = office.fax; if(!F) return;
     faxAnim = { t: 0 }; F.lcd('DIALLING'); faxNoise();
-    say("Fax sent! We'll be in touch.", 3200);
+    say("Your email app has your fax: press send there, and we'll be in touch.", 4200);
   }
   function updateFax(dt){
     if(!faxAnim) return; const F = office.fax; faxAnim.t += dt; const t = faxAnim.t;
