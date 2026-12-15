@@ -147,6 +147,16 @@ THE GALLERY (in the office)
   short, anything with 'logo' in its name or alt text, anything see-through, and flat logo-like graphics (one colour
   filling most of it). No paragraphs of text. Click a piece to see it big, with a link to the project. Tune it in
   lobby.js (BIG and fitForWall).
+  PICKING IT YOURSELF: the Gallery tab of the "Happy Rooms – Portfolio Drop-offs" spreadsheet. Tick the box at the top
+  to switch the override on; untick it and the gallery picks for itself again (zero maintenance). Each wall (back,
+  left, right) has a text box (what's written on the wall: the first line big, more lines with Alt+Enter) and three
+  slots: paste a link into each, in the order you want them. Links can be a picture or GIF's address (on the website:
+  right-click it, Copy image address), a Vimeo link, a YouTube link, or anything from the Library tab (Happy Rooms >
+  Refresh the gallery library fills it with every big picture, GIF and video on the website's projects, with a
+  preview). An optional project page link makes "See the project" work when someone clicks a piece. Leave a wall's
+  row empty and that wall still picks for itself. Changes show up within a minute or so (reload the office).
+  Nothing's checked or left out on an override wall: what you paste is what goes up, scaled to fit the wall.
+  The sheet's script (sheet/apps-script.gs) hands it over; functions/api/gallery.js reads it.
 
 PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
   The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet,
@@ -154,7 +164,7 @@ PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
   last three columns are for you: Rating (★ to ★★★★★), Skills (tags: pick as many as fit from the list; add
   more to the list in Data > Data validation) and Notes. Use the filter buttons on the header row to sort and filter by
   any of them. To connect the sheet (once):
-    1. Open the sheet, then Extensions > Apps Script. Replace what's there with sheet/portfolio-apps-script.gs. Save.
+    1. Open the sheet, then Extensions > Apps Script. Replace what's there with sheet/apps-script.gs. Save.
     2. Deploy > New deployment > type Web app. Execute as: Me. Who has access: Anyone. Deploy, allow it, and copy the
        web app URL.
     3. In the Cloudflare dashboard (Workers & Pages > hq-happyending > Settings > Variables and Secrets) add a secret

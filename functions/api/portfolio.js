@@ -1,7 +1,7 @@
 // The portfolio drop-off (the guest book on the reception counter): each one becomes a row in a Google Sheet.
 // POST /api/portfolio  { name, email, portfolio, message }  -> { ok: true }
 //
-// The sheet's own little script (sheet/portfolio-apps-script.gs: pasted into the sheet's Extensions > Apps Script and
+// The sheet's own little script (sheet/apps-script.gs: pasted into the sheet's Extensions > Apps Script and
 // deployed as a web app) adds the row. Its web address goes in the Cloudflare dashboard as PORTFOLIO_SHEET_URL (kept
 // there, not in this public code, so only this page can add rows). Every drop-off is also kept here as a backup
 // (KV, 'portfolio:' keys, for two years), so nothing's lost if the sheet isn't connected yet or Google's having a moment.

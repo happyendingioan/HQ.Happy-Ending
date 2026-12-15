@@ -211,56 +211,96 @@ export function makeLobby(ctx){
       return !(main > .6 && real <= 6);
     }catch(e){ return true; } // (couldn't look: hang it anyway)
   }
-  async function hangGallery(list){
+  // hang one piece (a picture, GIF, video or embedded video) in its frame, in group g, w x h metres
+  function hangPiece(g, it, w, h, proj){
+    const kind = it.t;
+    const mat = blank.clone(), face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(face);
+    g.updateMatrix(); for(const [bw, bh, bx, by] of [[w + .1, .05, 0, h / 2 + .025], [w + .1, .05, 0, -h / 2 - .025], [.05, h, w / 2 + .025, 0], [.05, h, -w / 2 - .025, 0]]) frameParts.push(new THREE.BoxGeometry(bw, bh, .035).translate(bx, by, -.015).applyMatrix4(g.matrix));
+    gTex.push({ mat, src: kind === 'embed' ? it.poster : sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500), gif: isGif(it) });
+    if(isGif(it)) gifs.push({ mat, src: sized(it.src, 750), x: g.position.x, z: g.position.z, on: false });
+    if(kind === 'embed'){ const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); }
+    if(kind === 'video'){
+      videos.push({ mesh: face, hls: it.hls, x: g.position.x, z: g.position.z, el: null, tex: null });
+      const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); videos[videos.length - 1].badge = play;
+    }
+    tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, embed: kind === 'embed' ? it.src : null, ar: w / h, project: proj });
+  }
+  // a wall: where the next piece goes along it (r: which run, s: how far along)
+  function wallPlacer(n, start = .2){
+    const runs = office.galleryRuns(n); let r = 0, s = start;
+    const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
+    const place = (w, h, cy) => {
+      while(r < runs.length && s + w > room() - .1){ r++; s = .2; }
+      if(r >= runs.length) return null;
+      const R = runs[r], L = room(), ux = (R.to[0] - R.from[0]) / L, uz = (R.to[1] - R.from[1]) / L, nx = Math.sin(R.ry), nz = Math.cos(R.ry);
+      const cx = R.from[0] + ux * (s + w / 2) + nx * .035, cz = R.from[1] + uz * (s + w / 2) + nz * .035;
+      const g = new THREE.Group(); g.position.set(cx, cy, cz); g.rotation.y = R.ry; G.add(g); s += w + .45;
+      return g;
+    };
+    const length = runs.reduce((t, R) => t + Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]), 0);
+    return { place, length, at: v => { s = v; } };
+  }
+  // the gallery override, from the Gallery tab of the spreadsheet (functions/api/gallery.js): exactly what's in the
+  // wall's slots, in order, scaled down if they won't all fit, with the wall's text first
+  async function hangOverride(n, ov){
+    const W = wallPlacer(n), lines = String(ov.text || '').split(/\n+/).map(t => t.trim()).filter(Boolean);
+    const href = ov.page || '', proj = { title: lines[0] || '', slug: '', href, tags: lines.slice(1).join(' · ') };
+    // each piece's shape (pictures: from a small copy)
+    const items = (await Promise.all((ov.items || []).map(async it => {
+      if(it.t !== 'img') return { ...it, ar: it.ar || 16 / 9 };
+      const im = isGif(it) ? await still(sized(it.src, 100)) : await img(sized(it.src, 100));
+      const iw = im && (im.naturalWidth || im.width), ih = im && (im.naturalHeight || im.height);
+      return iw && ih ? { ...it, ar: iw / ih } : null;
+    }))).filter(Boolean);
+    const v = lines.length ? vinyl([{ h: true, text: lines[0] }, ...lines.slice(1).map(text => ({ text }))], 2.2, { head: 110 }) : null;
+    // fit: everything at 1.3 m tall if it'll go, smaller if not
+    const sizeAt = h => items.map(it => { let w = h * it.ar; return w > 2.4 * h / 1.3 ? [2.4 * h / 1.3, 2.4 * h / 1.3 / it.ar] : [w, h]; });
+    const gaps = .45 * Math.max(0, items.length - 1) + (v ? v.w + .45 : 0), avail = W.length - .5 - gaps;
+    const wide = sizeAt(1.3).reduce((t, [w]) => t + w, 0), k = wide > avail && wide > 0 ? Math.max(.5, avail / wide) : 1;
+    const sizes = sizeAt(1.3 * k), total = sizes.reduce((t, [w]) => t + w, 0) + gaps;
+    W.at(Math.max(.2, (W.length - total) / 2)); // (centred on the wall)
+    if(v){ const g = W.place(v.w, v.h, 2.25 - v.h / 2); if(g){ g.add(new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat)); tag(g, { kind: 'words', lines: lines.map((text, i) => ({ h: !i, text })), project: proj }); } }
     let pieces = 0;
-    for(const [n, proj] of list.slice(0, 3).entries()){
-      const runs = office.galleryRuns(n), its = (proj.page && proj.page.items) || [], maxMedia = touchFirst ? 5 : 9;
+    items.forEach((it, i) => { const [w, h] = sizes[i], g = W.place(w, h, 1.6); if(g){ hangPiece(g, it, w, h, proj); pieces++; } });
+    return pieces;
+  }
+  async function hangGallery(list, over){
+    let pieces = 0;
+    for(let n = 0; n < 3; n++){
+      const ov = over && over[n];
+      if(ov && (ov.text || (ov.items || []).length)){ pieces += await hangOverride(n, ov); continue; } // (this wall's picked in the sheet)
+      const proj = list[n]; if(!proj) continue;
+      const its = (proj.page && proj.page.items) || [], maxMedia = touchFirst ? 5 : 9, W = wallPlacer(n);
       // the case study's own videos first (video blocks, Vimeo/YouTube), then GIFs, then background loops, then big pictures
       const rank = i => i.t === 'video' && !i.bg ? 0 : i.t === 'embed' ? 0 : isGif(i) ? 1 : 2;
       const todo = [...its.filter(MOVING).map((it, k) => ({ it, k })).sort((p, q) => rank(p.it) - rank(q.it) || p.k - q.k).map(o => o.it), ...its.filter(BIG)];
-      let r = 0, s = .2, media = 0;
-      const room = () => { const R = runs[r]; return Math.hypot(R.to[0] - R.from[0], R.to[1] - R.from[1]); };
-      const place = (w, h, cy) => {
-        while(r < runs.length && s + w > room() - .1){ r++; s = .2; }
-        if(r >= runs.length) return null;
-        const R = runs[r], L = room(), ux = (R.to[0] - R.from[0]) / L, uz = (R.to[1] - R.from[1]) / L, nx = Math.sin(R.ry), nz = Math.cos(R.ry);
-        const cx = R.from[0] + ux * (s + w / 2) + nx * .035, cz = R.from[1] + uz * (s + w / 2) + nz * .035;
-        const g = new THREE.Group(); g.position.set(cx, cy, cz); g.rotation.y = R.ry; G.add(g); s += w + .45;
-        return g;
-      };
+      let media = 0;
       // the project's name first (so you know whose wall it is)
       { const v = vinyl([{ h: true, text: proj.title }, ...(proj.tags ? [{ text: proj.tags }] : []), ...(projects[0] && proj.slug === projects[0].slug ? [{ text: 'LATEST', col: '#c99a00' }] : [])], 2.2, { head: 110 });
-        const g = place(v.w, v.h, 2.25 - v.h / 2); if(g){ g.add(new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat)); tag(g, { kind: 'words', lines: [{ h: true, text: proj.title }, { text: proj.tags || '' }], project: proj }); } }
+        const g = W.place(v.w, v.h, 2.25 - v.h / 2); if(g){ g.add(new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat)); tag(g, { kind: 'words', lines: [{ h: true, text: proj.title }, { text: proj.tags || '' }], project: proj }); } }
       // then its videos and big pictures, checked a few at a time
       while(todo.length && media < maxMedia){
         const batch = todo.splice(0, 4), ok = await Promise.all(batch.map(fitForWall));
         for(let k = 0; k < batch.length && media < maxMedia; k++){
           if(!ok[k]) continue;
-          const it = batch[k], kind = it.t, ar = kind === 'video' || kind === 'embed' ? (it.ar || 16 / 9) : it.w / it.h;
+          const it = batch[k], ar = it.t === 'video' || it.t === 'embed' ? (it.ar || 16 / 9) : it.w / it.h;
           let h = 1.3, w = h * ar; if(w > 2.4){ w = 2.4; h = w / ar; }
-          const g = place(w, h, 1.6); if(!g){ todo.length = 0; break; }
-          const mat = blank.clone(), face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); g.add(face);
-          g.updateMatrix(); for(const [bw, bh, bx, by] of [[w + .1, .05, 0, h / 2 + .025], [w + .1, .05, 0, -h / 2 - .025], [.05, h, w / 2 + .025, 0], [.05, h, -w / 2 - .025, 0]]) frameParts.push(new THREE.BoxGeometry(bw, bh, .035).translate(bx, by, -.015).applyMatrix4(g.matrix));
-          gTex.push({ mat, src: kind === 'embed' ? it.poster : sized(kind === 'img' ? it.src : it.poster, touchFirst ? 750 : 1500), gif: isGif(it) });
-          if(isGif(it)) gifs.push({ mat, src: sized(it.src, 750), x: g.position.x, z: g.position.z, on: false });
-          if(kind === 'embed'){ const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); }
-          if(kind === 'video'){
-            videos.push({ mesh: face, hls: it.hls, x: g.position.x, z: g.position.z, el: null, tex: null });
-            const play = new THREE.Mesh(new THREE.CircleGeometry(.12, 20), new THREE.MeshBasicMaterial({ color: '#f2c21b', transparent: true, opacity: .85, toneMapped: false })); play.position.z = .004; g.add(play); videos[videos.length - 1].badge = play;
-          }
-          tag(g, { kind, src: kind === 'img' ? it.src : it.poster, hls: it.hls, embed: kind === 'embed' ? it.src : null, ar: w / h, project: proj });
-          media++; pieces++;
+          const g = W.place(w, h, 1.6); if(!g){ todo.length = 0; break; }
+          hangPiece(g, it, w, h, proj); media++; pieces++;
         }
       }
     }
     return pieces;
   }
   const galleryReady = site.then(async list => {
+    // the override from the spreadsheet's Gallery tab, if it's switched on (else, or if it can't be reached: automatic)
+    let over = null;
+    try{ const o = await (await fetch('api/gallery', { cache: 'no-store' })).json(); if(o && o.on) over = o.walls || null; }catch(e){}
     const picked = ((window.UPBYERE_HALLWAY || {}).gallery || []).filter(Boolean).slice(0, 3);
     const top = picked.length ? picked.map(sl => list.find(p => p.slug === sl) || { slug: sl, title: '', tags: '' }) : list.slice(0, 3);
-    await Promise.all(top.map(async p => { p.page = await page(p.slug); if(!p.title && p.page) p.title = (p.page.title || '').split(/ [—–|-] /)[0]; }));
-    const n = top.length ? await hangGallery(top) : 0;
-    if(!top.length){ const v = vinyl([{ h: true, text: 'New work' }, { text: 'Coming soon.' }], 2.2); const m = new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat); const R = office.galleryRuns(0)[0]; m.position.set((R.from[0] + R.to[0]) / 2, 1.8, R.from[1] - .035); m.rotation.y = R.ry; G.add(m); }
+    await Promise.all(top.map(async (p, n) => { if(over && over[n] && (over[n].text || (over[n].items || []).length)) return; p.page = await page(p.slug); if(!p.title && p.page) p.title = (p.page.title || '').split(/ [—–|-] /)[0]; }));
+    const n = top.length || over ? await hangGallery(top, over) : 0;
+    if(!top.length && !over){ const v = vinyl([{ h: true, text: 'New work' }, { text: 'Coming soon.' }], 2.2); const m = new THREE.Mesh(new THREE.PlaneGeometry(v.w, v.h), v.mat); const R = office.galleryRuns(0)[0]; m.position.set((R.from[0] + R.to[0]) / 2, 1.8, R.from[1] - .035); m.rotation.y = R.ry; G.add(m); }
     const fg = office.merge(frameParts); if(fg){ fg.computeBoundingSphere(); G.add(new THREE.Mesh(fg, frameMat)); }
     return n;
   });
@@ -321,7 +361,8 @@ export function makeLobby(ctx){
   }
   // a closer look: the picture big, the video with sound, the words to read; and the way to the project on the website
   async function openPiece(p){
-    const link = `<div class="meta"><span>${esc(p.project.title)}</span><a href="${SITE}/${esc(p.project.slug)}" target="_blank" rel="noopener">See the project ↗</a></div>`;
+    const href = p.project.href || (p.project.slug ? SITE + '/' + p.project.slug : '');
+    const link = `<div class="meta"><span>${esc(p.project.title || '')}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">See the project ↗</a>` : ''}</div>`;
     if(p.kind === 'img') openOv(`<div class="look"><img src="${esc(sized(p.src, 2500))}" alt="">${link}</div>`);
     else if(p.kind === 'embed'){
       const u = new URL(p.embed); u.searchParams.set('autoplay', '1');
