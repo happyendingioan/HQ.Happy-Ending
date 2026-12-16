@@ -2142,15 +2142,34 @@ async function joinRoom(){
 // your picked mic, camera and speakers (the ⚙ in the call), remembered on this device
 const AV = (() => { try{ return JSON.parse(localStorage.getItem('upbyere-av') || '{}'); }catch(e){ return {}; } })();
 const saveAV = () => { try{ localStorage.setItem('upbyere-av', JSON.stringify(AV)); }catch(e){} };
-const audioWant = () => ({ ...(AV.mic ? { deviceId: { ideal: AV.mic } } : {}), echoCancellation: AV.ec !== false, noiseSuppression: AV.ns !== false, autoGainControl: AV.agc !== false });
+// (exact: that mic and no other; the browser otherwise treats the pick as a suggestion and may keep the default)
+const audioWant = (exact = false) => ({ ...(AV.mic ? { deviceId: exact ? { exact: AV.mic } : { ideal: AV.mic } } : {}), echoCancellation: AV.ec !== false, noiseSuppression: AV.ns !== false, autoGainControl: AV.agc !== false });
 const videoWant = () => ({ width: { ideal: 1280 }, height: { ideal: 720 }, ...(AV.cam ? { deviceId: { ideal: AV.cam } } : { facingMode: 'user' }) });
-async function getCamera(){
-  try{ return await navigator.mediaDevices.getUserMedia({ video: videoWant(), audio: audioWant() }); }
-  catch(e){
-    try{ return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: { echoCancellation: true, noiseSuppression: true } }); }
-    catch(e2){ return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }); }
-  }
+// The camera and the mic are opened separately, so one that won't open (a mic another app has hold of, one that's been
+// unplugged) doesn't take the other down with it. Each tries what you picked, then the default, then anything.
+// With no mic, you get a silent stand-in, so the call still has a sound channel: pick a mic later and everyone hears it.
+let micProblem = null;
+const gum = c => navigator.mediaDevices.getUserMedia(c).then(s => s, e => e);
+function silentTrack(){
+  const ac = (window.SFX && SFX.ctx && SFX.ctx()) || new AudioContext(), t = ac.createMediaStreamDestination().stream.getAudioTracks()[0];
+  t.silent = true; return t;
 }
+const realMic = () => { const t = localStream && localStream.getAudioTracks()[0]; return t && !t.silent ? t : null; };
+async function getCamera(){
+  let v = await gum({ video: videoWant() });
+  if(v instanceof Error && v.name !== 'NotAllowedError') v = await gum({ video: { facingMode: 'user' } });
+  if(v instanceof Error && v.name !== 'NotAllowedError') v = await gum({ video: true });
+  let a = await gum({ audio: audioWant(true) });
+  if(a instanceof Error && a.name !== 'NotAllowedError' && AV.mic) a = await gum({ audio: { echoCancellation: AV.ec !== false, noiseSuppression: AV.ns !== false, autoGainControl: AV.agc !== false } });
+  if(a instanceof Error && a.name !== 'NotAllowedError') a = await gum({ audio: true });
+  if(v instanceof Error) throw v; // (no camera: same as before)
+  micProblem = a instanceof Error ? a : null;
+  return new MediaStream([...v.getVideoTracks(), ...(a instanceof Error ? [silentTrack()] : a.getAudioTracks())]);
+}
+const micTrouble = e => !e ? '' : e.name === 'NotAllowedError' ? 'the microphone is blocked for this site: allow it in the address bar, then pick it in ⚙'
+  : e.name === 'NotReadableError' || e.name === 'AbortError' ? 'another app may be using it (Teams, Zoom, another call?): close that, then pick it again in ⚙'
+  : e.name === 'NotFoundError' ? 'no microphone was found: plug one in, then pick it in ⚙'
+  : 'pick another one in ⚙ (' + (e.message || e.name) + ')';
 
 /* =========================================================================
    UI WIRING
@@ -2183,7 +2202,7 @@ function enterApp(){
   $('#shareBtn').hidden = solo || !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
   updateCount();
   if(solo || !people.size){ const want = roomInfo($('#roomIn').value).scene, sc = want && scenes.find(s => s.id === 'pack-' + slug(want)); if(sc && scene !== sc) setScene(sc.id, true); }
-  if(!localStream.getAudioTracks().length){ $('#micBtn').textContent = 'No mic'; $('#micBtn').disabled = true; showMic(me, false); }
+  if(!realMic()){ $('#micBtn').textContent = 'No mic'; $('#micBtn').disabled = true; showMic(me, false); if(micProblem) setTimeout(() => toast('Your microphone didn\'t start: ' + micTrouble(micProblem), 7000), 900); }
   if(window.Hall && Hall.active) Hall.enter();
 }
 /* ----- one call per browser: if another tab of this browser is already in the room, it hands over to this one
@@ -2253,36 +2272,49 @@ $('#zoomIn').oninput = e => { zoom = +e.target.value; };
 $('#blendIn').value = blend;
 $('#blendIn').oninput = e => { blend = +e.target.value; try{ localStorage.setItem('upbyere-blend', blend); }catch(err){} };
 /* ----- mic & muting ----- */
-function micIsOn(){ const t = localStream && localStream.getAudioTracks()[0]; return !!(t && t.enabled); }
+function micIsOn(){ const t = realMic(); return !!(t && t.enabled); }
 function setMic(on){
-  const t = localStream && localStream.getAudioTracks()[0]; if(!t) return;
+  const t = realMic(); if(!t) return;
   t.enabled = on; $('#micBtn').textContent = on ? 'Mic on' : 'Mic off'; $('#micBtn').classList.toggle('off', !on);
   showMic(me, on); broadcast({ t: 'mic', on });
 }
 $('#micBtn').onclick = () => setMic(!micIsOn());
 /* ----- mic, camera and speaker settings (the ⚙ in the call): pick devices, check your mic is heard, swap them mid-call ----- */
 async function swapTrack(kind, constraints){
-  const fresh = await navigator.mediaDevices.getUserMedia(kind === 'audio' ? { audio: constraints } : { video: constraints });
-  const nt = kind === 'audio' ? fresh.getAudioTracks()[0] : fresh.getVideoTracks()[0];
+  const want = kind === 'audio' ? { audio: constraints } : { video: constraints };
   const old = kind === 'audio' ? localStream.getAudioTracks()[0] : localStream.getVideoTracks()[0];
-  if(old){ nt.enabled = old.enabled; localStream.removeTrack(old); }
+  let fresh = await gum(want);
+  // some Windows devices won't open while another is running: let go of the old one and try again
+  if(fresh instanceof Error && fresh.name !== 'NotAllowedError' && old && !old.silent){ old.stop(); fresh = await gum(want); }
+  if(fresh instanceof Error) throw fresh;
+  const nt = kind === 'audio' ? fresh.getAudioTracks()[0] : fresh.getVideoTracks()[0];
+  if(old){ nt.enabled = old.silent ? true : old.enabled; localStream.removeTrack(old); }
   localStream.addTrack(nt);
-  // everyone you're talking to gets the new one, without calling again
-  for(const p of people.values()){ const pc = p.call && p.call.peerConnection; if(!pc) continue; for(const snd of pc.getSenders()) if(snd.track ? snd.track.kind === kind : false) snd.replaceTrack(nt).catch(() => {}); }
+  // everyone you're talking to gets the new one, without calling again (down the call's sound or picture channel,
+  // even if there was nothing in it before)
+  for(const p of people.values()){
+    const pc = p.call && p.call.peerConnection; if(!pc) continue;
+    const tr = pc.getTransceivers().find(t => (t.sender.track ? t.sender.track.kind : t.receiver.track && t.receiver.track.kind) === kind);
+    if(tr) tr.sender.replaceTrack(nt).catch(() => {});
+  }
   if(old) old.stop();
-  if(kind === 'audio'){ startLevelMeter(localStream); if($('#micBtn').disabled){ $('#micBtn').disabled = false; setMic(true); } }
+  if(kind === 'audio'){ micProblem = null; startLevelMeter(localStream); if($('#micBtn').disabled){ $('#micBtn').disabled = false; setMic(true); } }
   else { me.video.srcObject = null; me.video.srcObject = localStream; me.video.play().catch(() => {}); }
   $('#avPreview').srcObject = localStream;
   return nt;
 }
 async function fillDevices(){
-  const list = await navigator.mediaDevices.enumerateDevices();
+  let list = await navigator.mediaDevices.enumerateDevices();
+  // without mic permission the browser hides the real list (no names, no ids): ask once, then look again
+  if(list.some(d => d.kind === 'audioinput' && !d.deviceId) && !realMic()){
+    const s = await gum({ audio: true }); if(!(s instanceof Error)){ s.getTracks().forEach(t => t.stop()); list = await navigator.mediaDevices.enumerateDevices(); }
+  }
   const now = { audioinput: localStream && localStream.getAudioTracks()[0], videoinput: localStream && localStream.getVideoTracks()[0] };
   for(const [sel, kind, saved] of [['#avMic', 'audioinput', AV.mic], ['#avCam', 'videoinput', AV.cam], ['#avSpk', 'audiooutput', AV.spk]]){
     const el = $(sel); el.innerHTML = '';
     const devs = list.filter(d => d.kind === kind && d.deviceId !== 'communications');
     devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `${kind === 'audioinput' ? 'Microphone' : kind === 'videoinput' ? 'Camera' : 'Speakers'} ${i + 1}`; el.append(o); });
-    const using = now[kind] && now[kind].getSettings().deviceId;
+    const using = now[kind] && !now[kind].silent && now[kind].getSettings().deviceId;
     el.value = using || saved || (devs[0] && devs[0].deviceId) || '';
     if(!devs.length){ const o = document.createElement('option'); o.textContent = kind === 'audiooutput' ? 'System default' : 'None found'; el.append(o); el.disabled = true; } else el.disabled = false;
   }
@@ -2295,13 +2327,14 @@ let avTimer = 0;
 $('#avBtn').onclick = async () => {
   $('#avModal').hidden = false; $('#avPreview').srcObject = localStream;
   await fillDevices();
-  $('#avMicNote').textContent = !micIsOn() && localStream.getAudioTracks().length ? 'Your mic is off at the moment (Mic off). The bar still shows what it hears.' : 'Talk: the bar should move. If it doesn\'t, try another microphone.';
+  $('#avMicNote').textContent = !realMic() ? 'No microphone yet' + (micProblem ? ': ' + micTrouble(micProblem) : '') + '. Pick one above.' : !micIsOn() ? 'Your mic is off at the moment (Mic off). The bar still shows what it hears.' : 'Talk: the bar should move. If it doesn\'t, try another microphone.';
   clearInterval(avTimer); avTimer = setInterval(() => { $('#avLevel').style.width = Math.round(rawLevel * 100) + '%'; }, 80);
 };
 const closeAV = () => { $('#avModal').hidden = true; $('#avPreview').srcObject = null; clearInterval(avTimer); };
 $('#avDone').onclick = closeAV;
 $('#avModal').addEventListener('pointerdown', e => { if(e.target.id === 'avModal') closeAV(); });
-$('#avMic').onchange = async e => { AV.mic = e.target.value; saveAV(); try{ await swapTrack('audio', audioWant()); toast('Microphone switched'); }catch(err){ toast('Couldn\'t use that microphone: ' + (err.message || err.name)); } };
+$('#avMic').onchange = async e => { AV.mic = e.target.value; saveAV(); try{ await swapTrack('audio', audioWant(true)); toast('Microphone switched'); $('#avMicNote').textContent = 'Talk: the bar should move. If it doesn\'t, try another microphone.'; fillDevices(); }catch(err){ toast('Couldn\'t use that microphone: ' + micTrouble(err), 7000); fillDevices(); } };
+if(navigator.mediaDevices) navigator.mediaDevices.addEventListener('devicechange', () => { if(!$('#avModal').hidden) fillDevices(); }); // (plugged in or out while the ⚙ is open)
 $('#avCam').onchange = async e => { AV.cam = e.target.value; saveAV(); try{ await swapTrack('video', videoWant()); }catch(err){ toast('Couldn\'t use that camera: ' + (err.message || err.name)); } };
 for(const [id, key] of [['#avNs', 'ns'], ['#avEc', 'ec'], ['#avAgc', 'agc']]) $(id).onchange = async e => {
   AV[key] = e.target.checked; saveAV();
@@ -2317,7 +2350,7 @@ $('#avBeep').onclick = () => { // a short chime, out of the speakers you picked
   setTimeout(() => a.close(), 1200);
 };
 $('#avRec').onclick = async () => { // record yourself for 3 seconds and play it back: what everyone else hears
-  const t = localStream.getAudioTracks()[0]; if(!t || typeof MediaRecorder === 'undefined') return toast('No microphone to test.');
+  const t = realMic(); if(!t || typeof MediaRecorder === 'undefined') return toast('No microphone to test.');
   const b = $('#avRec'); b.disabled = true; const wasOn = t.enabled; t.enabled = true;
   const rec = new MediaRecorder(new MediaStream([t])), parts = []; rec.ondataavailable = e => parts.push(e.data);
   rec.onstop = () => { t.enabled = wasOn; b.textContent = 'Playing it back…'; const el = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType }))); if(AV.spk && el.setSinkId) el.setSinkId(AV.spk).catch(() => {}); el.onended = () => { b.disabled = false; b.textContent = 'Record a 3 second test'; }; el.play().catch(() => { b.disabled = false; b.textContent = 'Record a 3 second test'; }); };

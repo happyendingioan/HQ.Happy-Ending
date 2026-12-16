@@ -185,6 +185,11 @@ IN A CALL
   Share screen          shares a screen, window or tab (laptops/desktops only). Your face stays in the scene;
                         everyone else switches to your screen. One person shares at a time.
   Chat                  typed messages to everyone in the room. People who join later don't see earlier messages.
+  ⚙ (settings)          pick your mic, camera and speakers/headphones, mid-call. The camera and mic open separately
+                        when you join, so a mic that won't start (another app like Teams or Zoom has it, or it's been
+                        unplugged) doesn't stop you joining: you come in with "No mic" and a note saying why, and can
+                        pick one in ⚙ once it's free. Picking a mic uses exactly that one, and everyone hears the
+                        switch straight away, without calling again.
 
 INVITE
   Invite opens a retro phone. Tap the keys like an old phone (2 once = a, twice = b), * types @, # types . / .com / .co.uk.
