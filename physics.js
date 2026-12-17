@@ -992,9 +992,9 @@ export function makePhysics(ctx){
 
   // a thing takes a knock: it buckles where it was hit (its own shape, pushed in), well before it breaks
   function deform(it, at, dir, k){
+    // (no bending of the furniture's own shapes: low-poly models crumple into spikes. Knocks add up, then it comes apart into its
+    // own parts, like everything else. Only the fridge and the vending machine dent: their panels are made for it)
     if(!it.p.holder || it.gone || FRAGILE.test(it.p.m) || k < .15) return;
-    const size = it.p.box.getSize(V()).length(), R0 = Math.min(.3, .08 + size * .12), cap = Math.min(.04, size * .03); // (a dent, a bashed corner: not a new shape)
-    it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && !o.userData.glass && !o.userData.flame && !o.isSprite) dent(o, at, dir, Math.min(1.2, k) * Math.min(1, size) * .6, R0, true, cap); });
     it.dents = (it.dents || 0) + 1; if(it.dents <= 8) bill(it.p.price ? priceOf(it.p) * .04 : 10);
   }
 

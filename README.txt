@@ -168,9 +168,9 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   works, with the cracks over its screen), keyboards lose keys, glass smashes (the vending machine's window, and its
   snacks fall out; the coffee table's top), the fridge and the vending machine dent, books come off the shelves, cups
   and things on the shelves go over. Everything can take so much (by its weight), then it breaks apart into pieces you
-  can pick up too. Not the walls, the fitted furniture or the reception desk. Things dent first (bashed corners,
-  pushed-in panels) and only break once they've had enough, and they break along their lines: a monitor's screen off
-  its back, a computer's side panel off, a chair's seat off its base, a desk's top off its legs. Mugs and glasses smash.
+  can pick up too. Not the walls, the fitted furniture or the reception desk. Everything breaks the same way: knocks add up, then it comes
+  apart into the parts it's made of (a sofa's cushions, arms and back; a chair's seat, back and legs; a monitor's screen
+  off its back). Only the fridge and the vending machine dent (their panels are made for it). Mugs and glasses smash.
   Keyboards: click one to pick it up and it's a weapon, like the bat. It loses keys with every hit and breaks after four.
   The damage bill (top left) adds up what you've broken, and remembers your worst day.
   Hidden things: give a sofa a couple of whacks and a lighter falls out of it; smash the vending machine (or its window) and a
