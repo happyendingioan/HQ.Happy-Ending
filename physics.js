@@ -1421,7 +1421,7 @@ export function makePhysics(ctx){
   const flamOf = p => p.flam != null ? p.flam : (p.flam = (FLAM.find(([r]) => r.test(p.m)) || [0, .5])[1]);
   const burning = new Set();
   const MAX_FIRES = touch ? 10 : 32; // (enough to burn the whole office down)
-  let smokeLevel = 0;
+  let smokeLevel = 0, burnt = 0, flammable = 0;
   function ignite(it){
     if(it.fire || it.gone || !it.body || burning.size >= MAX_FIRES || flamOf(it.p) < .1) return false;
     detach(it); burning.add(it);
@@ -1481,7 +1481,10 @@ export function makePhysics(ctx){
     }
     for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
     // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
-    smokeLevel = Math.max(0, smokeLevel + dt * (Math.max(0, burning.size - MAX_FIRES * .7) * .03 - .01)); // (no alarm till it's out of control: most of the office alight)
+    // (no alarm till it's out of control: most of what'll burn in the office burnt or burning, and a big fire still going)
+    if(!flammable) flammable = Math.max(20, items.filter(o => !o.piece && !o.tool && o.p.mass > 1 && flamOf(o.p) > .25).length);
+    const gone = (burnt + burning.size) / flammable;
+    smokeLevel = Math.max(0, smokeLevel + dt * (gone > .75 && burning.size >= Math.min(12, MAX_FIRES * .5) ? .08 : -.01));
     if(smokeLevel > 1 && !sprinkling) startSprinklers();
   }
   const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];
@@ -1493,7 +1496,7 @@ export function makePhysics(ctx){
     while(fxL.length > 120){ const o = fxL.shift(); fx.remove(o.m); o.m.material.dispose(); }
   }
   function crumble(it){ // burnt out: what's left falls into a heap of ash
-    const c = centre(it); putOut(it, true);
+    const c = centre(it); putOut(it, true); if(!it.piece) burnt++;
     scorch(V(c.x, 0, c.z), .7 + it.r * .6);
     for(let i = 0; i < Math.min(6, 2 + Math.round(it.p.mass / 8)); i++){
       const s = .04 + Math.random() * .08, m = new THREE.Mesh(new THREE.BoxGeometry(s, s * .5, s * 1.3), new THREE.MeshStandardMaterial({ color: '#1e1b18', roughness: 1 }));
@@ -1968,7 +1971,7 @@ export function makePhysics(ctx){
     holding: () => !!held, holdingTool: () => !!(held && held.tool), holdingBat: () => !!(held && held.tool),
     _wakeAll(){ for(const it of items) if(!it.stuck && it.body){ detach(it); it.body.wakeUp(); } }, // (for testing: everything at once)
     _items: () => items,
-    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, racks, shoot, fire, tool, press: on => { pressing = on; }, shots, ray: () => new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), vec: (x, y, z) => V(x, y, z) }) : null,
+    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, racks, state: () => ({ burnt, flammable, sprinkling, smokeLevel: +smokeLevel.toFixed(2), burning: burning.size }), shoot, fire, tool, press: on => { pressing = on; }, shots, ray: () => new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), vec: (x, y, z) => V(x, y, z) }) : null,
     _world: () => world,
     // how far along this ray the nearest thing you could pick up (or shove) is: null if there's none in reach
     aim(ray){ if(held) return null; const h = pickThing(ray), rk = pickRack(ray); const d = Math.min(h ? h.d : 1e9, rk ? rk.d : 1e9); return d < 1e9 ? d : null; },
