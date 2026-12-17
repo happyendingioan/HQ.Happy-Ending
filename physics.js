@@ -20,8 +20,6 @@ const LIFT = 26;          // kg: anything heavier, you can only push about
 const REACH = 2.4;        // m: how far away you can pick something up from (or shove it)
 const THROW_J = 110;      // J: how hard you throw (a light thing tops out at MAX_V)
 const MAX_V = 15;
-const BAT = { len: .84, mass: 1, speed: 15, eff: 2 }; // the bat: its length, weight, the speed of its end in a swing, its "effective" mass in a hit
-const SWING = .24;        // s: one swing
 // shoving by clicking: each click adds 1 to your effort, which fades (EFFORT_T); each shove is PUSH x sqrt(kg) x effort squared
 const EFFORT_T = .35, EFFORT_MAX = 4.5, PUSH = .405;
 
@@ -52,6 +50,7 @@ export function makePhysics(ctx){
   const bits = [];           // key caps, snacks: little bodies with meshes
   const pieces = [];         // the bits things break into (they're things too: you can pick them up)
   const MAX_PIECES = touch ? 50 : 140;
+  const PIECE_GROUPS = (0x0004 << 16) | 0x0003; // (in group 4; meets groups 1 and 2: the office and the things, not other pieces)
   const debug = /physdebug/.test(location.search);
 
   /* ---------- the things: from the office, once its models are in; and anything else with userData.phys ---------- */
@@ -156,7 +155,7 @@ export function makePhysics(ctx){
   function addBody(it){
     const p = it.p, b = p.box, heavy = p.mass > LIFT, h = it.home;
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.pos.x, h.pos.y, h.pos.z).setRotation({ x: h.q.x, y: h.q.y, z: h.q.z, w: h.q.w })
-      .setLinearDamping(slides(it) ? 1.5 : .05).setAngularDamping(slides(it) ? 3 : .5).setCcdEnabled(p.mass < 4));
+      .setLinearDamping(slides(it) ? 1.5 : .05).setAngularDamping(slides(it) ? 3 : .5));
     if(slides(it)) body.setEnabledRotations(false, true, false, false);
     const sx = Math.max(.01, (b.max.x - b.min.x) / 2), sy = Math.max(.008, (b.max.y - b.min.y) / 2), sz = Math.max(.01, (b.max.z - b.min.z) / 2);
     const cx = (b.max.x + b.min.x) / 2, cy = b.min.y + sy, cz = (b.max.z + b.min.z) / 2; // (sitting on its base, even if it's paper-thin)
@@ -286,6 +285,9 @@ export function makePhysics(ctx){
   const yawOf = it => yawOfQ(rotQ(it).clone());
   const centre = it => { const t = it.body.translation(), b = it.p.box; return V((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2).applyQuaternion(rotQ(it)).add(V(t.x, t.y, t.z)); };
 
+  // continuous collision (so fast things don't go through walls) only while something's going fast: it's costly
+  // (just the small things, not bits of broken things: a desk isn't going through a wall)
+  function fastCheck(body, o, sp){ const fast = (!o.p || (o.p.mass < 4 && !o.piece)) && sp > (o.ccd ? 5 : 7); if(fast !== !!o.ccd){ body.enableCcd(fast); o.ccd = fast; } }
   // after each step: the things that moved follow their bodies, their place in the walking grid, their seats, the PCs
   function follow(){
     for(const it of items){
@@ -302,6 +304,7 @@ export function makePhysics(ctx){
         if(dv > 3) hurt(it, (dv - 3) * 2.8 * Math.sqrt(it.p.mass), null);
       }
       it.pv = { x: lin.x, y: lin.y, z: lin.z };
+      fastCheck(it.body, it, Math.hypot(lin.x, lin.y, lin.z));
       if(it.p.foot){
         const want = up && !isHeld && (still || slides(it)), f = it.p.foot;
         if(want && (!f.on || Math.abs(f.x - t.x) > .03 || Math.abs(f.z - t.z) > .03 || Math.abs(f.ry - yaw) > .03)) office.moveFoot(it.p, t.x, t.z, yaw, true);
@@ -345,7 +348,11 @@ export function makePhysics(ctx){
   function refreshUI(){
     ui.hidden = !held; btn.hidden = !(held && touch);
     if(!held) return;
-    if(held.bat){ ui.textContent = touch ? 'Baseball bat · tap to swing' : 'Baseball bat · click to swing · right click or G to throw it · Q to put it down'; btn.textContent = 'Drop it'; return; }
+    if(held.tool){
+      const t = TOOLS[held.tool], use = t.kind === 'gun' ? 'fire' : t.kind === 'throw' ? 'throw it' : 'swing';
+      ui.textContent = touch ? `${t.name} · tap to ${use}` : `${t.name} · click to ${use}${t.kind === 'throw' ? '' : ' · right click or G to throw it'} · Q to put it ${t.kind === 'throw' ? 'back' : 'down'}`;
+      btn.textContent = t.kind === 'throw' ? 'Put it back' : 'Drop it'; return;
+    }
     ui.textContent = `${nameOf(held.it.p)} · ${kilos(held.it.p.mass)} · ${touch ? 'tap to throw' : 'click (or G) to throw · Q to put it down'}`; btn.textContent = 'Put down';
   }
   const handsFull = () => { const g = game(); return !!(g && g.held); };
@@ -360,28 +367,29 @@ export function makePhysics(ctx){
     noise(.06, 900, 500, .12, 2);
     refreshUI(); return true;
   }
-  function letGo(){ const h = held; held = null; refreshUI(); if(!h || h.bat) return h; h.it.body.setBodyType(R.RigidBodyType.Dynamic, true); h.it.dirty = true; h.it.kicked = performance.now(); return h; }
+  function letGo(){ const h = held; held = null; refreshUI(); if(!h || h.tool) return h; h.it.body.setBodyType(R.RigidBodyType.Dynamic, true); h.it.dirty = true; h.it.kicked = performance.now(); return h; }
   function putDown(){
     if(!held) return false;
-    if(held.bat){ dropBat(V(0, 0, 0)); return true; }
+    if(held.tool){ if(held.tool === 'grenade'){ fx.remove(model('grenade')); held = null; refreshUI(); say('Back in the box.', 1400); } else dropTool(V(0, 0, 0)); return true; }
     const h = letGo(); h.it.body.setLinvel({ x: h.vel.x * .5, y: Math.min(0, h.vel.y), z: h.vel.z * .5 }, true); h.it.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     return true;
   }
   function throwHeld(dir){
     if(!held) return false;
-    const m = held.bat ? BAT.mass : held.it.p.mass, v = Math.min(MAX_V, Math.sqrt(2 * THROW_J / m));
+    if(held.tool === 'grenade'){ throwGrenade(dir); return true; }
+    const m = held.tool ? TOOLS[held.tool].mass : held.it.p.mass, v = Math.min(MAX_V, Math.sqrt(2 * THROW_J / m));
     const vel = dir.clone().normalize().multiplyScalar(v).add(V(0, 1.2 + 1.5 / (1 + m), 0)).addScaledVector(walkVel, 1);
     noise(.22, 1600, 400, Math.min(.3, .1 + m * .02), 1);
-    if(held.bat){ dropBat(vel); return true; }
+    if(held.tool){ dropTool(vel); return true; }
     const h = letGo(), spin = 8 / (1 + m * .6);
-    h.it.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); h.it.kicked = performance.now();
+    h.it.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); h.it.kicked = performance.now(); h.it.body.enableCcd(true); h.it.ccd = true; // (fast, straight away)
     h.it.body.setAngvel({ x: (Math.random() - .5) * spin, y: (Math.random() - .5) * spin, z: (Math.random() - .5) * spin }, true);
     h.it.thrownFrom = V(player.x, 0, player.z);
     return true;
   }
   const _fw = V(), _tg = V(), _off = V();
   function moveHeld(dt){
-    if(!held || held.bat) return;
+    if(!held || held.tool) return;
     const it = held.it, m = it.p.mass, b = it.p.box;
     camera.getWorldDirection(_fw);
     const eye = camera.position;
@@ -447,110 +455,308 @@ export function makePhysics(ctx){
   }
   let scrapeT = 0;
   function scrape(m, dt){ scrapeT -= dt; if(scrapeT > 0) return; scrapeT = .16; noise(.18, 260 + 2000 / m, 120, Math.min(.22, .08 + m * .002), 1.2); }
-  const speedScale = () => held && !held.bat ? 1 / (1 + held.it.p.mass / 18) : shoving > 0 ? Math.min(1, 2.1 * Math.min(1, 26 / shoveMass) / 2.3) : 1;
+  const speedScale = () => held && !held.tool ? 1 / (1 + held.it.p.mass / 18) : shoving > 0 ? Math.min(1, 2.1 * Math.min(1, 26 / shoveMass) / 2.3) : 1;
 
-  /* ---------- the bat ---------- */
-  const batG = new THREE.Group(); // its handle at 0, along +y
-  {
-    const wood = new THREE.MeshStandardMaterial({ color: '#c99a5b', roughness: .55 }), grip = new THREE.MeshStandardMaterial({ color: '#1d1d22', roughness: .9 });
-    const pts = [[0, .0], [.017, 0], [.017, .012], [.013, .02], [.0135, .25], [.016, .36], [.024, .5], [.031, .66], [.033, .8], [.03, .835], [0, .84]].map(([r, y]) => new THREE.Vector2(r, y));
-    batG.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 12), wood));
-    const g = new THREE.Mesh(new THREE.CylinderGeometry(.0145, .0145, .2, 10), grip); g.position.y = .13; batG.add(g);
-    batG.traverse(o => { o.castShadow = true; });
+  /* ---------- the tools from lost property: the bat, the axe, the blunderbuss, grenades ---------- */
+  // swing tools: len (handle to end), mass, speed of the end in a swing, "effective" mass in a hit, how long a swing takes, how much harm
+  const TOOLS = {
+    bat: { name: 'Baseball bat', the: 'the bat', kind: 'swing', len: .84, mass: 1, speed: 15, eff: 2, swing: .24, harm: 1 },
+    axe: { name: 'Fire axe', the: 'the axe', kind: 'swing', len: .8, mass: 2.4, speed: 13, eff: 3, swing: .32, harm: 2.6, chop: true },
+    blunderbuss: { name: 'Blunderbuss', the: 'the blunderbuss', kind: 'gun', len: .9, mass: 4, reload: 1.3, shot: 10, spread: .12 },
+    grenade: { name: 'Grenade', the: 'the grenade', kind: 'throw', len: .1, mass: .45, fuse: 2.6, radius: 4.5 },
+  };
+  const tool = () => held && held.tool ? TOOLS[held.tool] : null;
+  const toolG = {};  // their models (one of each), along +y from the handle, made the first time
+  const std = (color, rough = .6, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  function model(kind){
+    if(toolG[kind]) return toolG[kind];
+    const g = new THREE.Group(), add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
+    const lathe = (pts, mat, seg = 12) => add(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), mat);
+    if(kind === 'bat'){
+      lathe([[0, 0], [.017, 0], [.017, .012], [.013, .02], [.0135, .25], [.016, .36], [.024, .5], [.031, .66], [.033, .8], [.03, .835], [0, .84]], std('#c99a5b', .55));
+      add(new THREE.CylinderGeometry(.0145, .0145, .2, 10), std('#1d1d22', .9), 0, .13, 0);
+    }else if(kind === 'axe'){
+      lathe([[0, 0], [.019, 0], [.016, .03], [.014, .4], [.016, .7], [.016, .8], [0, .8]], std('#b98a4e', .6));
+      const sh = new THREE.Shape(); sh.moveTo(-.05, .7); sh.lineTo(-.05, .78); sh.lineTo(.04, .79); sh.lineTo(.15, .84); sh.quadraticCurveTo(.18, .73, .15, .62); sh.lineTo(.04, .69); sh.closePath();
+      const head = add(new THREE.ExtrudeGeometry(sh, { depth: .022, bevelEnabled: false }), std('#c4161c', .45, .2)); head.position.z = -.011;
+      const ed = new THREE.Shape(); ed.moveTo(.13, .835); ed.quadraticCurveTo(.172, .73, .13, .63); ed.lineTo(.15, .62); ed.quadraticCurveTo(.18, .73, .15, .84); ed.closePath();
+      const edge = add(new THREE.ExtrudeGeometry(ed, { depth: .024, bevelEnabled: false }), std('#e8ecf0', .3, .25)); edge.position.z = -.012;
+    }else if(kind === 'blunderbuss'){
+      const wood = std('#8a5a2b', .6), brass = std('#e0b84a', .35, .25);
+      const stock = add(new THREE.BoxGeometry(.045, .32, .075), wood, 0, .16, .012); stock.rotation.x = -.18;
+      lathe([[0, .3], [.02, .3], [.018, .34], [.017, .7], [.024, .8], [.045, .88], [.052, .9], [.042, .9], [.02, .82], [0, .82]], brass, 14);
+      add(new THREE.BoxGeometry(.04, .38, .035), wood, 0, .45, .022);
+      add(new THREE.BoxGeometry(.02, .05, .03), std('#2a2a2a', .5, .6), 0, .33, -.03);
+      add(new THREE.TorusGeometry(.016, .003, 6, 12), std('#2a2a2a', .5, .6), 0, .28, -.035).rotation.y = Math.PI / 2;
+    }else if(kind === 'grenade'){
+      lathe([[0, 0], [.022, .004], [.032, .025], [.034, .045], [.031, .068], [.02, .084], [0, .088]], std('#55652b', .8));
+      for(const y of [.02, .045, .068]) add(new THREE.TorusGeometry(.0325, .0025, 4, 16), std('#3f4b1f', .8), 0, y, 0).rotation.x = Math.PI / 2;
+      add(new THREE.CylinderGeometry(.011, .012, .018, 10), std('#8a8d90', .4, .6), 0, .095, 0);
+      const lever = add(new THREE.BoxGeometry(.008, .07, .004), std('#8a8d90', .4, .6), .018, .07, 0); lever.rotation.z = -.25;
+      add(new THREE.TorusGeometry(.011, .0018, 6, 14), std('#c9ccd0', .3, .8), -.018, .1, 0);
+    }
+    g.traverse(o => { o.castShadow = true; });
+    return toolG[kind] = g;
   }
-  let batIt = null; // the bat when it's lying about (a body of its own)
-  function takeBat(){
-    if(held && held.bat) return true;
-    if(held || handsFull()){ say('Your hands are full.', 1800); return false; }
-    held = { bat: true }; fx.add(batG); refreshUI(); start(true).catch(() => {});
-    if(ctx.lockMouse) ctx.lockMouse(); // (the bat's best with the mouse steering: shooter-style)
-    say(touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.', 2600);
+  const lying = {}; // a tool that's been put down or thrown: { tool, body, out, p } (pick it up again)
+  function takeTool(kind){
+    if(held && held.tool === kind) return true;
+    if(held && !held.tool){ say('Your hands are full.', 1800); return false; }
+    if(handsFull()){ say('Your hands are full.', 1800); return false; }
+    if(held && held.tool){ fx.remove(model(held.tool)); held = null; } // (swap: what you had goes back in the box)
+    const ly = lying[kind]; if(ly && live){ park(ly); }
+    held = { tool: kind }; fx.add(model(kind)); refreshUI(); start(true).catch(() => {});
+    swing = null; swingQueued = false; reloadT = 0;
+    if(ctx.lockMouse) ctx.lockMouse(); // (these are best with the mouse steering: shooter-style)
+    const t = TOOLS[kind];
+    say(t.kind === 'gun' ? (touch ? 'Tap to fire.' : 'Click to fire. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
     return true;
   }
-  function dropBat(vel){
+  const takeBat = () => takeTool('bat');
+  function park(ly){ ly.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); ly.body.setTranslation({ x: 0, y: -20, z: 0 }, true); const g = model(ly.tool); if(g.parent === office.root) office.root.remove(g); }
+  function dropTool(vel){ // put down, or thrown: a body of its own (one of each)
+    const kind = held.tool, t = TOOLS[kind], g = model(kind);
     held = null; refreshUI(); swing = null; swingQueued = false;
     const at = camera.localToWorld(V(.18, -.25, -.5));
-    if(!live){ fx.remove(batG); return; }
-    if(!batIt){
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setCcdEnabled(true).setAngularDamping(.3));
-      const c = world.createCollider(R.ColliderDesc.capsule(BAT.len / 2 - .03, .03).setTranslation(0, BAT.len / 2, 0).setMass(BAT.mass).setFriction(.5).setRestitution(.3), body);
-      batIt = { bat: true, body, out: true, p: { m: 'bat', name: 'the bat', mass: BAT.mass, box: new THREE.Box3(V(-.03, 0, -.03), V(.03, BAT.len, .03)), holder: batG, ranges: [] }, seats: [], r: BAT.len / 2 };
-      byHandle.set(c.handle, batIt);
-    }else{ batIt.body.setBodyType(R.RigidBodyType.Dynamic, true); batIt.body.setTranslation({ x: at.x, y: at.y, z: at.z }, true); }
+    fx.remove(g);
+    if(!live) return;
+    let ly = lying[kind];
+    if(!ly){
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setAngularDamping(.3));
+      const r = kind === 'blunderbuss' ? .04 : .03;
+      const c = world.createCollider(R.ColliderDesc.capsule(t.len / 2 - r, r).setTranslation(0, t.len / 2, 0).setMass(t.mass).setFriction(.5).setRestitution(.3), body);
+      ly = lying[kind] = { tool: kind, body, out: true, seats: [], r: t.len / 2, p: { m: kind, name: t.the, mass: t.mass, box: new THREE.Box3(V(-r, 0, -r), V(r, t.len, r)), holder: g, ranges: [] } };
+      byHandle.set(c.handle, ly);
+    }else{ ly.body.setBodyType(R.RigidBodyType.Dynamic, true); ly.body.setTranslation({ x: at.x, y: at.y, z: at.z }, true); }
     const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), camera.getWorldDirection(V()).add(V(0, .3, 0)).normalize());
-    batIt.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
-    batIt.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
-    batIt.body.setAngvel({ x: vel.length() * 1.5, y: 0, z: 0 }, true);
-    fx.remove(batG); office.root.add(batG); batG.position.copy(at); batG.quaternion.copy(q);
+    ly.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    ly.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); if(vel.length() > 5){ ly.body.enableCcd(true); ly.ccd = true; }
+    ly.body.setAngvel({ x: vel.length() * (kind === 'axe' ? 2.2 : 1.5), y: 0, z: 0 }, true); // (the axe goes end over end)
+    office.root.add(g); g.position.copy(at); g.quaternion.copy(q);
   }
-  function pickUpBat(){ // from the floor
-    if(!batIt || held || handsFull()) return false;
-    batIt.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); batIt.body.setTranslation({ x: 0, y: -20, z: 0 }, true);
-    office.root.remove(batG); held = { bat: true }; fx.add(batG); refreshUI();
+  function pickUpTool(ly){ // from the floor
+    if(held || handsFull()) return false;
+    park(ly); held = { tool: ly.tool }; fx.add(model(ly.tool)); refreshUI();
     if(ctx.lockMouse) ctx.lockMouse();
     return true;
   }
+  function useTool(ray){
+    const t = tool(); if(!t) return;
+    if(t.kind === 'swing') startSwing();
+    else if(t.kind === 'gun') fire(ray);
+    else if(t.kind === 'throw') throwGrenade(ray.direction.clone());
+  }
   // its pose in your hands, in the camera's frame: th sweeps right (+) to left (-), el lifts it
   const _d = V(), _h = V();
-  function batPose(th, el, hand){
+  function toolPose(th, el, hand){
+    const g = model(held.tool);
     _d.set(Math.sin(th) * Math.cos(el), Math.sin(el), -Math.cos(th) * Math.cos(el)).normalize();
-    batG.position.copy(camera.localToWorld(_h.copy(hand)));
+    g.position.copy(camera.localToWorld(_h.copy(hand)));
     const dw = _d.clone().applyQuaternion(camera.quaternion);
-    batG.quaternion.setFromUnitVectors(V(0, 1, 0), dw);
+    g.quaternion.setFromUnitVectors(V(0, 1, 0), dw);
     return dw;
   }
   function startSwing(){
-    if(!held || !held.bat) return;
-    if(swing){ if(swing.t > SWING * .45) swingQueued = true; return; } // (click again mid-swing: another straight after)
-    swing = { t: 0, hit: new Set(), wall: false }; booksThisSwing = 0; noise(.18, 600, 2400, .18, 1.5); start(true).catch(() => {});
+    const t = tool(); if(!t || t.kind !== 'swing') return;
+    if(swing){ if(swing.t > t.swing * .45) swingQueued = true; return; } // (click again mid-swing: another straight after)
+    swing = { t: 0, hit: new Set(), wall: false }; booksThisSwing = 0;
+    noise(.18, t.chop ? 400 : 600, t.chop ? 1600 : 2400, t.chop ? .22 : .18, 1.5); start(true).catch(() => {});
   }
   const _tip = V();
-  function updateBat(dt){
-    if(!held || !held.bat) return;
+  let reloadT = 0, kick = 0;
+  function updateTool(dt){
+    const t = tool(); if(!t) return;
     camera.updateMatrixWorld();
-    if(!swing){ batPose(.6 + Math.sin(performance.now() / 700) * .02, .9, V(.25, -.33, -.4)); return; }
+    const now = performance.now();
+    if(t.kind === 'gun'){ // held at the hip, pointing where you're looking; it kicks when it fires
+      reloadT = Math.max(0, reloadT - dt); kick = Math.max(0, kick - dt * 4);
+      const k = kick * kick, rl = reloadT > 0 ? Math.sin(Math.min(1, (t.reload - reloadT) / t.reload) * Math.PI) : 0; // (tipped down while it reloads)
+      toolPose(-.38, .1 + k * .55 - rl * .5, V(.3, -.3 + k * .04 - rl * .05, -.2 + k * .1)); // (from the side, so you can see it: the muzzle up by the middle of the screen)
+      return;
+    }
+    if(t.kind === 'throw'){ toolPose(.15, 1.35 + Math.sin(now / 500) * .03, V(.22, -.24, -.36)); return; }
+    if(!swing){ toolPose(.6 + Math.sin(now / 700) * .02, .9, V(.25, -.33, -.4)); return; }
     // (in little steps, so a slow frame doesn't swing straight past things)
     const end = swing.t + dt;
     while(swing && swing.t < end){
       swing.t = Math.min(end, swing.t + .012);
-      const k = Math.min(1, swing.t / SWING), e = k < .35 ? 2.2 * k * k / .7 : 1 - Math.pow(1 - k, 2) * (1 - .385) / .4225; // (fast through the middle)
+      const k = Math.min(1, swing.t / t.swing), e = k < .35 ? 2.2 * k * k / .7 : 1 - Math.pow(1 - k, 2) * (1 - .385) / .4225; // (fast through the middle)
       const th = 1.35 - e * 2.9, el = .95 - Math.sin(e * Math.PI) * 1.3 + e * .3; // (down through whatever you're looking at)
       const prevTip = swing.tip ? swing.tip.clone() : null;
-      const dw = batPose(th, el, V(.18 - e * .2, -.26, -.3 - Math.sin(e * Math.PI) * .12));
-      _tip.copy(batG.position).addScaledVector(dw, BAT.len); swing.tip = _tip.clone();
-      if(k > .1 && k < .9) batHits(dw, prevTip);
+      const dw = toolPose(th, el, V(.18 - e * .2, -.26, -.3 - Math.sin(e * Math.PI) * .12));
+      _tip.copy(model(held.tool).position).addScaledVector(dw, t.len); swing.tip = _tip.clone();
+      if(k > .1 && k < .9) swingHits(t, dw, prevTip);
       if(k >= 1){ swing = null; if(swingQueued){ swingQueued = false; startSwing(); } }
     }
   }
-  function batHits(dw, prevTip){
+  function swingHits(t, dw, prevTip){
     if(!live || !prevTip) return;
-    const mid = V().copy(batG.position).addScaledVector(dw, BAT.len * .62);
+    const g = model(held.tool), mid = V().copy(g.position).addScaledVector(dw, t.len * .62);
     const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dw);
     const sweep = _tip.clone().sub(prevTip), dir = sweep.lengthSq() > 1e-8 ? sweep.normalize() : dw.clone();
-    const vel = dir.clone().multiplyScalar(BAT.speed); vel.y += 2;
+    const vel = dir.clone().multiplyScalar(t.speed); vel.y += 2;
     const found = []; // (the world can't be changed while it's being asked: hit them after)
-    world.intersectionsWithShape(mid, { x: q.x, y: q.y, z: q.z, w: q.w }, new R.Capsule(BAT.len * .22, .06), c => { found.push(byHandle.get(c.handle) || null); return true; }, undefined, undefined, undefined, playerBody);
-    const from = V(player.x, 0, player.z);
+    world.intersectionsWithShape(mid, { x: q.x, y: q.y, z: q.z, w: q.w }, new R.Capsule(t.len * .22, .06), c => { found.push(byHandle.get(c.handle) || null); return true; }, undefined, undefined, undefined, playerBody);
+    const from = V(player.x, 0, player.z), eyeTo = _tip.clone().sub(camera.getWorldPosition(V())).normalize();
     for(const it of found){
       if(!it){ // the walls, the fixed things: a thud (and a dent, if it dents)
-        if(!swing.wall){ swing.wall = true; noise(.12, 500, 200, .35, 2); blip(160, 90, .1, .12); }
-        if(!swing.dented && dentAlong(prevTip, dir, null)) swing.dented = true;
+        if(!swing.wall){ swing.wall = true; noise(.12, t.chop ? 900 : 500, 200, .35, 2); blip(t.chop ? 260 : 160, 90, .1, .12); }
+        if(!swing.dented && dentAt(_tip, eyeTo, t.chop ? 1.5 : 1)) swing.dented = true;
         continue;
       }
-      if(it === batIt || it.gone || swing.hit.has(it)) continue;
+      if(it.tool || it.gone || swing.hit.has(it)) continue;
       swing.hit.add(it);
-      const m = it.p.mass, j = 2 * BAT.eff * m / (BAT.eff + m) * BAT.speed; // (an elastic-ish hit: the lighter it is, the faster it goes)
+      const m = it.p.mass, j = 2 * t.eff * m / (t.eff + m) * t.speed; // (an elastic-ish hit: the lighter it is, the faster it goes)
       detach(it);
       if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
-      it.body.applyImpulseAtPoint({ x: vel.x / BAT.speed * j, y: vel.y / BAT.speed * j, z: vel.z / BAT.speed * j }, { x: _tip.x, y: _tip.y, z: _tip.z }, true); it.kicked = performance.now();
+      it.body.applyImpulseAtPoint({ x: vel.x / t.speed * j, y: vel.y / t.speed * j, z: vel.z / t.speed * j }, { x: _tip.x, y: _tip.y, z: _tip.z }, true); it.kicked = performance.now();
       it.thrownFrom = from;
       thwack(it, j / m); if(j > 25) smashGlass(it);
-      dentAlong(prevTip, dir, it);
-      hurt(it, j, dir);
+      if(t.chop){ noise(.1, 1800, 700, .3, 2); sparks(_tip, 4); } // (a chop: a crack of splitting)
+      dentAt(_tip, eyeTo, t.chop ? 1.5 : 1, it);
+      hurt(it, j * t.harm, dir);
     }
     // the cups and things on the desks and shelves (hallgame.js knocks them over itself), and the books
-    const g = game(); if(g && g.knockNear){ g.knockNear(_tip, .2, vel.clone().multiplyScalar(.5), from); g.knockNear(mid, .16, vel.clone().multiplyScalar(.5), from); }
+    const gm = game(); if(gm && gm.knockNear){ gm.knockNear(_tip, .2, vel.clone().multiplyScalar(.5), from); gm.knockNear(mid, .16, vel.clone().multiplyScalar(.5), from); }
     knockBooks(_tip, .16, vel); knockBooks(mid, .12, vel);
+  }
+
+  /* ---------- the blunderbuss: a spray of shot from where you're looking. Holes in the walls, things blown about ---------- */
+  let holes = null, holeN = 0;
+  const HOLES = touch ? 60 : 160;
+  function hole(at, n){
+    if(!holes){ holes = new THREE.InstancedMesh(new THREE.CircleGeometry(.013, 7), new THREE.MeshBasicMaterial({ color: '#141210', transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), HOLES); holes.count = 0; holes.frustumCulled = false; fx.add(holes); }
+    const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), n);
+    holes.setMatrixAt(holeN % HOLES, new THREE.Matrix4().compose(at.clone().addScaledVector(n, .003), q, V(1, 1, 1).multiplyScalar(.7 + Math.random() * .6)));
+    holeN++; holes.count = Math.min(HOLES, holeN); holes.instanceMatrix.needsUpdate = true;
+  }
+  let tracer = null, tracerT = 0;
+  function tracers(pairs){
+    if(!tracer){ tracer = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TOOLS.blunderbuss.shot * 6), 3)), new THREE.LineBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: .7, toneMapped: false })); tracer.frustumCulled = false; fx.add(tracer); }
+    const a = tracer.geometry.attributes.position; pairs.forEach(([p, q], i) => { a.setXYZ(i * 2, p.x, p.y, p.z); a.setXYZ(i * 2 + 1, q.x, q.y, q.z); }); a.needsUpdate = true;
+    tracer.visible = true; tracerT = .07;
+  }
+  function fire(ray){
+    const t = TOOLS.blunderbuss;
+    if(reloadT > 0){ blip(900, 700, .03, .05); return; } // (click: still reloading)
+    reloadT = t.reload; kick = 1; shake(.06, .25);
+    noise(.7, 3200, 120, .75, .7); blip(85, 35, .3, .3); setTimeout(() => noise(.25, 900, 2400, .08, 2), 650); setTimeout(() => blip(500, 900, .05, .08), 1000); // (the bang, then the reload)
+    const g = model('blunderbuss'); g.updateMatrixWorld();
+    const muzzle = g.localToWorld(V(0, .92, 0));
+    fireball(muzzle, .16, .09); puff(muzzle, 4, .08, 1.4);
+    start(true).catch(() => {});
+    if(!live) return;
+    const eye = camera.getWorldPosition(V()), aim = ray.direction.clone().normalize(), from = V(player.x, 0, player.z);
+    const pairs = [], hits = new Map(), gm = game();
+    for(let i = 0; i < t.shot; i++){
+      const d = aim.clone().add(V((Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread)).normalize();
+      const h = world.castRayAndGetNormal(new R.Ray(eye, d), 30, true, undefined, undefined, undefined, playerBody);
+      const dist = h ? (h.timeOfImpact ?? h.toi) : 30, at = eye.clone().addScaledVector(d, dist);
+      pairs.push([muzzle, at]);
+      if(!h) continue;
+      const it = byHandle.get(h.collider.handle), vel = d.clone().multiplyScalar(9);
+      if(gm && gm.knockNear) gm.knockNear(at, .2, vel, from);
+      booksThisSwing = 0; knockBooks(at, .12, vel);
+      if(!it){ hole(at, V(h.normal.x, h.normal.y, h.normal.z)); dentAt(at, d, .5); puff(at, 1, .03, .6); continue; }
+      if(it.gone) continue;
+      if(!hits.has(it)) hits.set(it, { n: 0, at, d }); hits.get(it).n++;
+      if(!it.tool) detach(it);
+      if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
+      const j = 3.2; it.body.applyImpulseAtPoint({ x: d.x * j, y: d.y * j + .6, z: d.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now(); it.thrownFrom = from;
+    }
+    for(const [it, { n, at, d }] of hits){
+      if(it.tool) continue;
+      thwack(it, n * 3.2 / it.p.mass); if(n >= 2) smashGlass(it);
+      dentAt(at, d, .4 * n, it);
+      hurt(it, 14 * n, d);
+    }
+    tracers(pairs);
+  }
+
+  /* ---------- grenades: throw it, it bounces about, it goes off ---------- */
+  const grenades = []; // { g, body, fuse, beep }
+  function throwGrenade(dir){
+    const g0 = model('grenade'); fx.remove(g0); held = null; refreshUI();
+    blip(1800, 1300, .04, .08); noise(.2, 1600, 400, .18, 1); // (the pin, the throw)
+    const at = camera.localToWorld(V(.2, -.18, -.5)), vel = dir.clone().normalize().multiplyScalar(11).add(V(0, 2.2, 0)).addScaledVector(walkVel, 1);
+    start(true).then(() => {
+      const g = g0.clone(); g.position.copy(at); office.root.add(g);
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setLinvel(vel.x, vel.y, vel.z).setAngvel({ x: Math.random() * 12, y: Math.random() * 12, z: Math.random() * 12 }).setLinearDamping(.1).setAngularDamping(.6));
+      world.createCollider(R.ColliderDesc.ball(.034).setTranslation(0, .045, 0).setMass(TOOLS.grenade.mass).setRestitution(.35).setFriction(.8), body);
+      body.enableCcd(true); grenades.push({ g, body, fuse: TOOLS.grenade.fuse, beep: 0, ccd: true });
+    }).catch(() => {});
+  }
+  function updateGrenades(dt){
+    for(let i = grenades.length - 1; i >= 0; i--){
+      const n = grenades[i], t = n.body.translation(), q = n.body.rotation(), v = n.body.linvel(); fastCheck(n.body, n, Math.hypot(v.x, v.y, v.z));
+      n.g.position.set(t.x, t.y, t.z); n.g.quaternion.set(q.x, q.y, q.z, q.w);
+      n.fuse -= dt; n.beep -= dt;
+      if(n.beep <= 0){ n.beep = Math.max(.12, n.fuse / 5); blip(2400, 2400, .03, .05); } // (ticking, faster and faster)
+      if(n.fuse <= 0){ grenades.splice(i, 1); world.removeRigidBody(n.body); office.root.remove(n.g); explode(V(t.x, t.y + .045, t.z)); }
+    }
+  }
+  function explode(at){
+    const R0 = TOOLS.grenade.radius, from = V(player.x, 0, player.z);
+    const near = Math.hypot(player.x - at.x, player.z - at.z);
+    shake(.3 * Math.max(.2, 1 - near / 12), .7); flashScreen(Math.max(0, 1 - near / 10));
+    noise(1.6, 420, 35, .9, .6); blip(70, 28, .7, .4); setTimeout(() => noise(1.1, 2600, 300, .3, 1), 90); setTimeout(() => noise(.6, 5000, 2500, .12, 2), 300);
+    fireball(at, 1.6, .35); puff(at, 12, .5, 3); sparks(at, 40); scorch(at);
+    // everything nearby: blown away from it (the nearer, the harder; the lighter, the faster), hurt, its glass gone
+    for(const it of items.slice()){
+      if(!it.body || it.gone) continue;
+      const c = centre(it), d = c.distanceTo(at); if(d > R0) continue;
+      const f = Math.pow(1 - d / R0, 1.3), m = it.p.mass;
+      const dir = d > .05 ? c.clone().sub(at).normalize() : V(0, 1, 0); dir.y += .55; dir.normalize();
+      if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
+      detach(it);
+      const dv = Math.min(20, 28 * f / Math.pow(m, .3));
+      it.body.applyImpulseAtPoint({ x: dir.x * dv * m, y: dir.y * dv * m, z: dir.z * dv * m }, { x: c.x, y: c.y + .15, z: c.z }, true); it.kicked = performance.now(); it.thrownFrom = from;
+      if(f > .2) smashGlass(it);
+      breakIt(it, 10 * f);
+      hurt(it, 600 * f, dir);
+    }
+    for(const ly of Object.values(lying)) if(ly.body && ly.body.bodyType() === R.RigidBodyType.Dynamic){ const t = ly.body.translation(), d = Math.hypot(t.x - at.x, t.y - at.y, t.z - at.z); if(d < R0){ const f = 1 - d / R0; ly.body.applyImpulse({ x: (t.x - at.x) / (d + .1) * 12 * f, y: 10 * f, z: (t.z - at.z) / (d + .1) * 12 * f }, true); } }
+    for(const o of bits){ const t = o.b.translation(), d = Math.hypot(t.x - at.x, t.y - at.y, t.z - at.z); if(d < R0){ const f = 1 - d / R0; o.b.applyImpulse({ x: (t.x - at.x) / (d + .1) * .05 * f, y: .06 * f, z: (t.z - at.z) / (d + .1) * .05 * f }, true); } }
+    // the books within reach of it come off the shelves, the cups go over, the fridge and the vending machine dent
+    if(shelfBooks){ let n = 0; for(const b of shelfBooks.userData.books){ if(b.off || n >= (touch ? 15 : 45)) continue; const d = Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z); if(d < 2.4){ const v = V(b.x - at.x, b.y - at.y + .5, b.z - at.z).normalize().multiplyScalar(9 * (1 - d / 2.4) + 1); if(bookOff(b, v)) n++; } } }
+    const gm = game(); if(gm && gm.knockNear) gm.knockNear(at, 3, V(0, 4, 0), from);
+    for(const m of dentables()){ const box = new THREE.Box3().setFromObject(m), p = box.clampPoint(at, V()), d = p.distanceTo(at); if(d < 2.5) dent(m, p, p.clone().sub(at).normalize(), 2.2 * (1 - d / 2.5), .35); }
+  }
+
+  /* ---------- effects: fireballs, smoke, scorch marks, the screen shaking and flashing ---------- */
+  const fxL = []; // { m, t, life, kind, grow, rise }
+  // (soft round sprites, always facing you: a glow for fire, a puff for smoke)
+  const softTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  function fireball(at, size, life){ const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#ffb347', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); m.position.copy(at); m.scale.setScalar(size * .3); fx.add(m); fxL.push({ m, t: 0, life, kind: 'fire', size: size * 2 }); }
+  function puff(at, n, size, life){
+    for(let i = 0; i < n; i++){
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: i % 2 ? '#9a958f' : '#7a7671', transparent: true, opacity: .5, depthWrite: false }));
+      m.position.copy(at).add(V((Math.random() - .5) * size, (Math.random() - .5) * size * .5, (Math.random() - .5) * size)); m.scale.setScalar(size * .5); fx.add(m);
+      fxL.push({ m, t: 0, life: life * (.7 + Math.random() * .6), kind: 'smoke', size: size * (1.5 + Math.random()), drift: V((Math.random() - .5) * .3, .25 + Math.random() * .3, (Math.random() - .5) * .3) });
+    }
+    while(fxL.length > 90){ const o = fxL.shift(); fx.remove(o.m); o.m.material.dispose(); }
+  }
+  let scorchTex = null; const scorches = [];
+  function scorch(at){
+    if(at.y > .7) return;
+    if(!scorchTex){ const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(10,8,6,.9)'); gr.addColorStop(.55, 'rgba(20,16,12,.55)'); gr.addColorStop(1, 'rgba(20,16,12,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); scorchTex = new THREE.CanvasTexture(c); }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * 6; m.position.set(at.x, .006, at.z); fx.add(m); scorches.push(m);
+    while(scorches.length > 8) fx.remove(scorches.shift());
+  }
+  let shakeT = 0, shakeA = 0;
+  const shake = (a, t) => { shakeA = Math.max(shakeA * (shakeT > 0 ? 1 : 0), a); shakeT = Math.max(shakeT, t); };
+  const flashEl = document.createElement('div'); flashEl.id = 'hallFlash'; hallEl.append(flashEl);
+  function flashScreen(k){ if(k <= 0) return; flashEl.style.transition = 'none'; flashEl.style.opacity = String(Math.min(.85, k)); requestAnimationFrame(() => { flashEl.style.transition = 'opacity .6s'; flashEl.style.opacity = '0'; }); }
+  function updateFx(dt){
+    for(let i = fxL.length - 1; i >= 0; i--){
+      const o = fxL[i]; o.t += dt; const k = o.t / o.life;
+      if(k >= 1){ fx.remove(o.m); o.m.material.dispose(); fxL.splice(i, 1); continue; }
+      if(o.kind === 'fire'){ o.m.scale.setScalar(o.size * (.3 + .7 * Math.sqrt(k))); o.m.material.opacity = 1 - k; o.m.material.color.setHSL(.1 - k * .08, 1, .62 - k * .3); }
+      else { o.m.scale.setScalar(o.size * (.5 + 1.2 * k)); o.m.material.opacity = .5 * (1 - k) * Math.min(1, k * 8); o.m.position.addScaledVector(o.drift, dt); }
+    }
+    if(tracer && tracer.visible){ tracerT -= dt; if(tracerT <= 0) tracer.visible = false; }
+    if(shakeT > 0){ shakeT -= dt; const a = shakeA * Math.max(0, shakeT) * 2; camera.position.x += (Math.random() - .5) * a; camera.position.y += (Math.random() - .5) * a; camera.position.z += (Math.random() - .5) * a; camera.rotation.z += (Math.random() - .5) * a * .5; }
   }
 
   /* ---------- hits, bangs and things breaking ---------- */
@@ -642,7 +848,7 @@ export function makePhysics(ctx){
   function keyCaps(it, n){
     const t = it.body.translation();
     for(let i = 0; i < n; i++){
-      const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(t.x + (Math.random() - .5) * .3, t.y + .05, t.z + (Math.random() - .5) * .1).setLinvel((Math.random() - .5) * 2, 1 + Math.random() * 2, (Math.random() - .5) * 2).setAngvel({ x: Math.random() * 20, y: Math.random() * 20, z: Math.random() * 20 }).setCcdEnabled(true));
+      const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(t.x + (Math.random() - .5) * .3, t.y + .05, t.z + (Math.random() - .5) * .1).setLinvel((Math.random() - .5) * 2, 1 + Math.random() * 2, (Math.random() - .5) * 2).setAngvel({ x: Math.random() * 20, y: Math.random() * 20, z: Math.random() * 20 }));
       world.createCollider(R.ColliderDesc.cuboid(.008, .004, .008).setMass(.004).setRestitution(.3).setFriction(.6), b);
       const m = new THREE.Mesh(capGeo, capMat); fx.add(m); bits.push({ b, m });
     }
@@ -651,20 +857,25 @@ export function makePhysics(ctx){
   }
 
   /* ---------- dents: the fridge, the vending machine (meshes marked userData.dent, with enough vertices to dent) ---------- */
-  const dentRay = new THREE.Raycaster();
-  function dentAlong(from, dir, it){ // (from your eye to where the bat is: the face of whatever it's hitting)
-    const eye = camera.getWorldPosition(V()), to = _tip.clone().sub(eye), far = to.length() + .3;
-    dentRay.set(eye, to.normalize()); dentRay.far = far;
-    const hits = dentRay.intersectObjects(it ? [it.p.holder] : roots(), true);
-    const h = hits[0] && hits[0].object.userData.dent ? hits[0] : null; if(!h) return false; // (the first thing in the way, if it dents)
-    dent(h.object, h.point, to, 1); return true;
+  let dentList = null;
+  const dentables = () => dentList ||= (() => { const l = []; for(const r of roots()) r.traverse(o => { if(o.isMesh && o.userData.dent) l.push(o); }); return l; })();
+  const _db = new THREE.Box3();
+  // a dent where something hit (at), pushed in along dir: in whichever dentable surface that's on (or in one thing's, if it's given)
+  function dentAt(at, dir, k, it){
+    let done = false;
+    for(const m of dentables()){
+      if(it){ let a = m; while(a && a !== it.p.holder) a = a.parent; if(!a) continue; }
+      if(!_db.setFromObject(m).expandByScalar(.12).containsPoint(at)) continue;
+      dent(m, _db.clampPoint(at, V()), dir, k); done = true;
+    }
+    return done;
   }
-  function dent(mesh, at, dir, k){
+  function dent(mesh, at, dir, k, R0 = .16){
     let g = mesh.geometry;
     if(!g.userData.dentOwn){ g = mesh.geometry = g.clone(); g.userData.dentOwn = true; g.userData.orig = g.attributes.position.array.slice(); }
     mesh.updateWorldMatrix(true, false);
     const inv = mesh.matrixWorld.clone().invert(), p = at.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv);
-    const a = g.attributes.position, o = g.userData.orig, R0 = .16, depth = .045 * k, v = V();
+    const a = g.attributes.position, o = g.userData.orig, depth = .045 * k, v = V();
     for(let i = 0; i < a.count; i++){
       v.fromBufferAttribute(a, i); const dist = v.distanceTo(p); if(dist > R0) continue;
       const f = Math.pow(1 - dist / R0, 2) * depth; v.addScaledVector(d, f);
@@ -678,7 +889,7 @@ export function makePhysics(ctx){
 
   /* ---------- breaking apart: everything has so much it can take (hp, by its weight), then it's in pieces ---------- */
   function hurt(it, dmg, dir){
-    if(it.p.noBreak || it.bat || it.gone || it.p.mass < .25) return;
+    if(it.p.noBreak || it.tool || it.gone || it.p.mass < .25) return;
     it.hp -= dmg;
     if(it.hp <= 0) setTimeout(() => shatter(it, dir), 0); // (after the step: not while the world's busy)
   }
@@ -737,12 +948,13 @@ export function makePhysics(ctx){
       const p = { m: 'piece', name: 'a bit of ' + theName(it.p).replace(/^the /, 'the '), mass, noBreak: true, box: new THREE.Box3(V(-size.x / 2, -size.y / 2, -size.z / 2), V(size.x / 2, size.y / 2, size.z / 2)), holder: g, ranges: [] };
       g.position.copy(wpos); g.quaternion.copy(bodyQ); office.root.add(g);
       const pit = { p, out: true, loose: true, seats: [], home: { pos: wpos.clone(), q: bodyQ.clone() }, hp: 1, piece: true };
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(wpos.x, wpos.y, wpos.z).setRotation({ x: bodyQ.x, y: bodyQ.y, z: bodyQ.z, w: bodyQ.w }).setCcdEnabled(mass < 4).setAngularDamping(.4));
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(wpos.x, wpos.y, wpos.z).setRotation({ x: bodyQ.x, y: bodyQ.y, z: bodyQ.z, w: bodyQ.w }).setAngularDamping(.6).setLinearDamping(.15));
       const out = wpos.clone().sub(mid).setY(0); if(out.lengthSq() > 1e-6) out.normalize();
       const kick = 1 + 2 / (1 + mass);
       body.setLinvel({ x: lv.x + out.x * kick + (dir ? dir.x * 1.5 : 0), y: lv.y + Math.random() * kick, z: lv.z + out.z * kick + (dir ? dir.z * 1.5 : 0) }, true);
       body.setAngvel({ x: (Math.random() - .5) * 6, y: (Math.random() - .5) * 6, z: (Math.random() - .5) * 6 }, true);
-      const cdesc = R.ColliderDesc.cuboid(Math.max(.006, size.x / 2 * .85), Math.max(.006, size.y / 2 * .85), Math.max(.006, size.z / 2 * .85)).setMass(mass).setFriction(.7).setRestitution(.15)
+      // (pieces bump into everything but each other: lumps of the same thing start out overlapping, and a pile of them is slow)
+      const cdesc = R.ColliderDesc.cuboid(Math.max(.006, size.x / 2 * .7), Math.max(.006, size.y / 2 * .7), Math.max(.006, size.z / 2 * .7)).setMass(mass).setFriction(.8).setRestitution(.1).setCollisionGroups(PIECE_GROUPS)
         .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(15, mass * 40));
       const col = world.createCollider(cdesc, body); byHandle.set(col.handle, pit);
       pit.body = body; pit.cols = [col]; pit.r = size.length() / 2; pit.mat = new THREE.Matrix4(); pit.inv = new THREE.Matrix4();
@@ -851,12 +1063,12 @@ export function makePhysics(ctx){
     const found = new Set();
     world.intersectionsWithShape({ x: player.x, y: .6 + (ctx.jumpY ? ctx.jumpY() : 0), z: player.z }, { x: 0, y: 0, z: 0, w: 1 }, pushShape, c => { const it = byHandle.get(c.handle); if(it) found.add(it); return true; }, undefined, undefined, undefined, playerBody);
     for(const it of found){
-      if(!it || it.gone || it.p.mass > LIFT || (held && held.it === it) || (it.bat && held && held.bat)) continue;
+      if(!it || it.gone || it.p.mass > LIFT || (held && held.it === it) || (it.tool && held && held.tool === it.tool)) continue;
       const t = it.body.translation(); let rx = t.x - player.x, rz = t.z - player.z; const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
       if(rx * wx + rz * wz < -.2) continue; // (it's behind you)
       let dx = wx * .6 + rx * .4, dz = wz * .6 + rz * .4; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
       const want = sp * 1.15 * Math.min(1, 15 / it.p.mass), v = it.body.linvel(), along = v.x * dx + v.z * dz;
-      if(!it.bat) detach(it);
+      if(!it.tool) detach(it);
       if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
       if(along < want) it.body.setLinvel({ x: v.x + dx * (want - along), y: v.y, z: v.z + dz * (want - along) }, true);
     }
@@ -869,9 +1081,10 @@ export function makePhysics(ctx){
     if(lastP){ walkVel.set((player.x - lastP.x) / Math.max(dt, 1e-3), 0, (player.z - lastP.z) / Math.max(dt, 1e-3)); if(walkVel.length() > 6) walkVel.set(0, 0, 0); } lastP = { x: player.x, z: player.z };
     shoving = Math.max(0, shoving - dt);
     if(meterT > 0){ meterT -= dt; if(meterT <= 0) meter.hidden = true; }
-    updateBat(dt);
+    updateTool(dt); updateFx(dt);
     if(!live) return;
-    if(batIt && batIt.out && !(held && held.bat) && batG.parent === office.root){ const t = batIt.body.translation(), q = batIt.body.rotation(); batG.position.set(t.x, t.y, t.z); batG.quaternion.set(q.x, q.y, q.z, q.w); }
+    for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)
+    updateGrenades(dt);
     moveHeld(dt);
     pushAround();
     acc += Math.min(dt, .1);
@@ -881,7 +1094,7 @@ export function makePhysics(ctx){
       events.drainContactForceEvents(e => {
         const a = byHandle.get(e.collider1()), b = byHandle.get(e.collider2()), f = e.totalForceMagnitude();
         if((a && held && held.it === a) || (b && held && held.it === b)) return; // (pushing things about with what you're holding: no bangs)
-        for(const it of [a, b]){ if(!it || it.bat || it.gone) continue; if(!it.out) detach(it); bang(it, f); }
+        for(const it of [a, b]){ if(!it || it.tool || it.gone) continue; if(!it.out) detach(it); bang(it, f); }
       });
     }
     // anything that's woken up (knocked, landed on) comes out of the merged furniture
@@ -892,8 +1105,8 @@ export function makePhysics(ctx){
   // a click (or tap) at something you're not holding: pick it up, or if it's too heavy, shove it
   function act(ray){
     if(held) return false;
-    if(live && batIt && batG.parent === office.root){ const h = world.castRay(new R.Ray(ray.origin, ray.direction), REACH, true, undefined, undefined, undefined, playerBody); if(h && byHandle.get(h.collider.handle) === batIt) return pickUpBat(); }
-    const h = pickThing(ray); if(!h || h.it.bat) return false;
+    if(live){ const h = world.castRay(new R.Ray(ray.origin, ray.direction), REACH, true, undefined, undefined, undefined, playerBody); const ly = h && byHandle.get(h.collider.handle); if(ly && ly.tool) return pickUpTool(ly); } // (a tool on the floor)
+    const h = pickThing(ray); if(!h || h.it.tool) return false;
     if(h.it.p.mass > LIFT){ pushTap(h.it, h.at, ray.direction); return true; }
     if(handsFull()){ say('Your hands are full.', 1800); return true; }
     grab(h.it); return true;
@@ -901,26 +1114,27 @@ export function makePhysics(ctx){
 
   return {
     update, start,
-    holding: () => !!held, holdingBat: () => !!(held && held.bat),
+    holding: () => !!held, holdingTool: () => !!(held && held.tool), holdingBat: () => !!(held && held.tool),
     _wakeAll(){ for(const it of items) if(!it.stuck && it.body){ detach(it); it.body.wakeUp(); } }, // (for testing: everything at once)
     _items: () => items,
+    _world: () => world,
     // how far along this ray the nearest thing you could pick up (or shove) is: null if there's none in reach
     aim(ray){ if(held) return null; const h = pickThing(ray); return h ? h.d : null; },
     // a click (or tap): swing the bat, throw what you're holding, or pick up (or shove) what's in front of you
     click(ray){
-      if(held && held.bat){ startSwing(); return true; }
+      if(held && held.tool){ useTool(ray); return true; }
       if(held){ throwHeld(ray.direction.clone()); return true; }
       return act(ray);
     },
     // right click, G: throw what you're holding (the bat too); with nothing in your hands, the same as a click on a thing
     throwHeld(dir){ if(held) return throwHeld(dir); return false; },
-    act, putDown, takeBat, shove, speedScale,
+    act, putDown, takeBat, takeTool, shove, speedScale,
     // what you're looking at that you could pick up (or shove), as a prompt: null if nothing
     prompt(ray){
       if(held) return null;
       const h = pickThing(ray); if(!h) return null;
       const it = h.it, verb = touch ? 'Tap' : 'Click';
-      if(it.bat) return `${verb} the bat to pick it up`;
+      if(it.tool) return `${verb} ${TOOLS[it.tool].the} to pick it up`;
       const n = theName(it.p), w = kilos(it.p.mass);
       if(it.p.mass > LIFT) return `${verb} ${n} fast to ${it.p.flip ? 'flip' : 'shove'} it${slides(it) ? ' (or walk into it)' : ''} · ${w}`;
       if(/^office_chair/.test(it.p.m)) return `${verb} the seat to sit, the back to pick it up · ${w}`;

@@ -346,6 +346,7 @@ export function makeEggs(E){
   }
   // what's in it: drawn in centimetres, looking down into the crate (70 x 44 inside), the big things at the bottom
   const S = (s, f, extra = '') => `fill="${f}" ${s ? `stroke="${s}" stroke-width=".25"` : ''} ${extra}`;
+  const TOOLS = ['bat', 'axe', 'blunderbuss', 'grenade']; // (things for wrecking the office: physics.js)
   const CRATE = [
     { id: 'sombrero', x: 17, y: 22, r: -8, act: 'hat', name: 'A massive sombrero', note: 'From the 2017 Christmas party. Nobody remembers why.',
       art: `<circle r="19" ${S('#a8782a', '#d9a84a')}/><circle r="16.5" fill="none" stroke="#c4161c" stroke-width="1.2"/><circle r="15" fill="none" stroke="#2a8a3a" stroke-width=".7" stroke-dasharray="2 1.5"/><circle r="7" ${S('#a8782a', '#c99a40')}/><circle r="4.5" fill="#d9a84a"/><circle r="7.6" fill="none" stroke="#c4161c" stroke-width="1"/>` },
@@ -386,6 +387,12 @@ export function makeEggs(E){
     { id: 'lanyard', x: 14, y: 25, r: 0, name: "Ross's lucky lanyard", note: "Of course it's here.", art: `<path d="M-5 -5 Q0 3 5 -5" fill="none" stroke="#f2c21b" stroke-width=".8"/><rect x="-2" y="-1" width="4" height="5.4" rx=".4" fill="#f6f4ee" stroke="#999" stroke-width=".2"/><rect x="-1.3" y=".1" width="2.6" height="1.6" fill="#17171a"/>` },
     { id: 'bat', x: 37, y: 29, r: -9, act: 'bat', name: 'A baseball bat', note: 'Nobody here plays baseball.',
       art: `<path d="M-16 -.55 L-4 -.6 Q4 -1.7 15 -1.75 Q16.6 -1.6 16.6 0 Q16.6 1.6 15 1.75 Q4 1.7 -4 .6 L-16 .55Z" ${S('#8a6334', '#d2a466')}/><rect x="-16.2" y="-.75" width="1.1" height="1.5" rx=".4" fill="#3a2a18"/><rect x="-15" y="-.62" width="5.5" height="1.24" fill="#1d1d22"/><path d="M2 -.9 Q8 -1.4 14 -1.3" stroke="#f0cf96" stroke-width=".35" fill="none"/>` },
+    { id: 'axe', x: 58, y: 27, r: 22, act: 'axe', name: 'A fire axe', note: 'From the fire point. It was meant to be behind glass.',
+      art: `<rect x="-14" y="-.6" width="24" height="1.2" rx=".5" ${S('#6b4a24', '#b98a4e')}/><path d="M8 -1.1 L11 -1.1 L14 -4.6 Q15.6 0 14 4.6 L11 1.1 L8 1.1Z" ${S('#7a0d10', '#c4161c')}/><path d="M14 -4.6 Q15.6 0 14 4.6" stroke="#dfe3e8" stroke-width=".8" fill="none"/>` },
+    { id: 'blunderbuss', x: 22, y: 31, r: -14, act: 'blunderbuss', name: 'A blunderbuss', note: 'Left over from the pirate-themed away day. It still works, somehow.',
+      art: `<path d="M-15 -1.8 L-5 -.9 L-5 1.4 L-15 2.7Z" ${S('#5a3a1a', '#8a5a2b')}/><path d="M-6 -.7 L10 -.9 L15 -2.7 L15 2.7 L10 .9 L-6 .7Z" ${S('#7a5a10', '#c9a227')}/><rect x="-7.2" y="-1.2" width="3" height="2.3" fill="#3a3a3a"/>` },
+    { id: 'grenade', x: 47, y: 37, r: 12, act: 'grenade', name: 'A box of grenades', note: 'Under the Christmas decorations. Nobody knows who ordered them.',
+      art: `<ellipse rx="2.6" ry="3.4" ${S('#2c3618', '#5a6b2e')}/><path d="M-2.4 -1 H2.4 M-2.6 1 H2.6 M0 -3.3 V3.3" stroke="#3a4720" stroke-width=".35"/><rect x="-1" y="-4.6" width="2" height="1.4" fill="#8a8d90"/><path d="M1 -4.4 L3.6 -2.6 L3.2 -1" stroke="#8a8d90" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-5" r="1.1" fill="none" stroke="#c9ccd0" stroke-width=".35"/>` },
     { id: 'keys', x: 31, y: 18, r: 25, act: 'keys', name: 'A bunch of keys', note: 'One of them is labelled "DO NOT".',
       art: `<circle r="1.4" fill="none" stroke="#c9ccd0" stroke-width=".4"/><g fill="#c9a227"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3.4"/></g><g fill="#c9ccd0" transform="rotate(50)"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3"/></g><g fill="#c9a227" transform="rotate(-55)"><circle cx="0" cy="3.2" r="1"/><rect x="-.3" y="4" width=".6" height="2.8"/></g><rect x="1.2" y="-4.2" width="2.6" height="3.6" rx=".3" fill="#ffd21a" transform="rotate(-20)"/>` },
   ];
@@ -407,7 +414,7 @@ export function makeEggs(E){
   function verbFor(it){
     if(it.act === 'throw') return touchFirst ? 'Tap to take it (tap again to throw)' : 'Click to take it (then right click or G to throw)';
     if(it.act === 'keys') return 'Click to take them';
-    if(it.act === 'bat') return 'Click to take it';
+    if(TOOLS.includes(it.act)) return it.act === 'grenade' ? 'Click to take one' : 'Click to take it';
     if(it.act === 'hat' || it.act === 'costume') return isWorn(it) ? 'You\'re wearing it in your meetings. Click to take it off.' : 'Click to wear it in your meetings';
     return '';
   }
@@ -419,7 +426,7 @@ export function makeEggs(E){
     return true;
   }
   function useCrateThing(it){
-    if(it.act === 'bat'){ const ph = E.phys && E.phys(); if(!ph) return say(it.note, 2200); if(ph.holding() || (E.game && E.game() && E.game().held)) return say('Your hands are full.', 2000); closeOv(); ph.takeBat(); E.blip && E.blip(330, 660, .1, .08); return; }
+    if(TOOLS.includes(it.act)){ const ph = E.phys && E.phys(); if(!ph) return say(it.note, 2200); if((ph.holding() && !ph.holdingTool()) || (E.game && E.game() && E.game().held)) return say('Your hands are full.', 2000); closeOv(); ph.takeTool(it.act); E.blip && E.blip(330, 660, .1, .08); return; }
     if(it.act === 'throw' || it.act === 'keys'){
       const g = E.game && E.game(); if(!g) return; if(g.held && !g.held.empty) return say('Your hands are full. Drink up or throw it first.', 2200);
       const ph = E.phys && E.phys(); if(ph && ph.holding()) return say('Your hands are full.', 2000);

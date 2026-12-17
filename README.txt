@@ -159,6 +159,11 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   you click the harder you shove (a meter shows how hard). A few clicks a second flips a table; it takes about six a
   second, kept up, to tip the vending machine over. Desks and sofas also shove when you walk into them. Walking into
   the lighter things pushes them along. Chairs: click the seat to sit, the back to pick it up.
+  Lost property also has a fire axe (a slower swing that chops things up much faster), a blunderbuss (click to
+  fire a spray of shot: holes in the walls, things blown about; it takes a moment to reload) and a box of grenades
+  (click to throw one; it ticks, then goes off: everything nearby blown apart and away, books off the shelves,
+  scorch marks). They all put you in mouse-steering mode. Right click or G throws the bat, the axe or the gun;
+  Q puts it down (a grenade: back in the box). There's one of each, except the grenades.
   The baseball bat (lost property) puts you in mouse-steering mode: click to swing. Monitors crack (the computer still
   works, with the cracks over its screen), keyboards lose keys, glass smashes (the vending machine's window, and its
   snacks fall out; the coffee table's top), the fridge and the vending machine dent, books come off the shelves, cups
