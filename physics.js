@@ -155,6 +155,7 @@ export function makePhysics(ctx){
 
   const isDesk = it => !it.loose && /^desk1/.test(it.p.m);
   const slides = it => !it.loose && /^(desk1|couch|armchair)/.test(it.p.m); // (these slide when shoved: they don't tip over)
+  const scoots = it => slides(it) || it.p.m === 'vending'; // (walk into these and they go along: the vending machine too, slowly, but it can still tip)
   function addBody(it){
     const p = it.p, b = p.box, heavy = p.mass > LIFT, h = it.home;
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(h.pos.x, h.pos.y, h.pos.z).setRotation({ x: h.q.x, y: h.q.y, z: h.q.z, w: h.q.w })
@@ -434,7 +435,7 @@ export function makePhysics(ctx){
     meterT = 1.2; meter.hidden = false; meterBar.style.width = Math.round(e / EFFORT_MAX * 100) + '%';
     meterText.textContent = e > 3.6 ? 'Harder!' : e > 2.2 ? 'Faster!' : touch ? 'Tap fast!' : 'Click fast!';
     if(Math.hypot(lv.x, lv.z) > 2.2 || (!it.p.flip && tilt > .4 && it.p.mass > 100)) return; // (already going: no need to keep pushing it)
-    const j = PUSH * (m > 150 ? 1 : 1.6) * Math.sqrt(m) * e * e, // (a bit easier for all but the vending machine)
+    const j = PUSH * (m > 150 ? 1.35 : 1.6) * Math.sqrt(m) * e * e, // (a bit easier for everything; the vending machine's still the hardest)
       h = V(dir.x, 0, dir.z).normalize(), up = it.p.flip ? .8 : slides(it) ? 0 : .05;
     it.body.applyImpulseAtPoint({ x: h.x * j, y: j * up, z: h.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now();
     it.thrownFrom = V(player.x, 0, player.z);
@@ -450,12 +451,12 @@ export function makePhysics(ctx){
     let it = null, best = 1e9;
     const q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), heading);
     world.intersectionsWithShape({ x: player.x + dx * .45, y: .45, z: player.z + dz * .45 }, { x: q.x, y: q.y, z: q.z, w: q.w }, new R.Cuboid(.22, .3, .2), c => {
-      const o = byHandle.get(c.handle); if(!o || !o.p.foot || o.stuck || !slides(o)) return true;
+      const o = byHandle.get(c.handle); if(!o || !o.p.foot || o.stuck || !scoots(o)) return true;
       const t = o.body.translation(), d = Math.hypot(t.x - player.x, t.z - player.z); if(d < best){ best = d; it = o; } return true;
     }, undefined, undefined, undefined, playerBody);
     if(!it || (held && held.it === it)) return false;
     detach(it);
-    const m = it.p.mass, sp = 2.1 * Math.min(1, 26 / m), lv = it.body.linvel();
+    const m = it.p.mass, sp = it.p.m === 'vending' ? .6 : 2.1 * Math.min(1, 26 / m), lv = it.body.linvel();
     it.body.setLinvel({ x: dx * sp, y: lv.y, z: dz * sp }, true);
     const w = it.body.angvel(); it.body.setAngvel({ x: 0, y: w.y * .8, z: 0 }, true);
     shoving = .15; shoveMass = m;
@@ -696,12 +697,17 @@ export function makePhysics(ctx){
   }
   // its pose in your hands, in the camera's frame: th sweeps right (+) to left (-), el lifts it
   const _d = V(), _h = V();
+  const _basis = new THREE.Matrix4();
   function toolPose(th, el, hand){
     const g = model(held.tool);
     _d.set(Math.sin(th) * Math.cos(el), Math.sin(el), -Math.cos(th) * Math.cos(el)).normalize();
     g.position.copy(camera.localToWorld(_h.copy(hand)));
     const dw = _d.clone().applyQuaternion(camera.quaternion);
-    g.quaternion.setFromUnitVectors(V(0, 1, 0), dw);
+    // (the barrel along dw, and its top towards the top of the screen: so it stays upright as you turn, and doesn't roll)
+    const up = V(0, 1, 0).applyQuaternion(camera.quaternion), zw = up.addScaledVector(dw, -up.dot(dw));
+    if(zw.lengthSq() < 1e-6) zw.set(0, 0, 1).applyQuaternion(camera.quaternion).addScaledVector(dw, -V(0, 0, 1).applyQuaternion(camera.quaternion).dot(dw));
+    zw.normalize(); const xw = V().crossVectors(dw, zw);
+    g.quaternion.setFromRotationMatrix(_basis.makeBasis(xw, dw, zw));
     return dw;
   }
   function startSwing(){
@@ -1923,7 +1929,7 @@ export function makePhysics(ctx){
       const it = h.it;
       if(it.tool) return `${verb} ${TOOLS[it.tool].the} to pick it up`;
       const n = theName(it.p), w = kilos(it.p.mass);
-      if(it.p.mass > LIFT) return `${verb} ${n} fast to ${it.p.flip ? 'flip' : 'shove'} it${slides(it) ? ' (or walk into it)' : ''} · ${w}`;
+      if(it.p.mass > LIFT) return `${verb} ${n} fast to ${it.p.flip ? 'flip' : 'shove'} it${scoots(it) ? ' (or walk into it)' : ''} · ${w}`;
       if(/^office_chair/.test(it.p.m)) return `${verb} the seat to sit, the back to pick it up · ${w}`;
       if(it.p.m === 'kitchen_chair') return `${verb} the seat to sit, the back to pick it up · ${w}`;
       return `${verb} ${n} to pick it up · ${w}`;

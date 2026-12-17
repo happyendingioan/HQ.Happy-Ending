@@ -533,6 +533,9 @@ export function makeEggs(E){
     add(new THREE.BoxGeometry(.004, .006, W), seam, .008, AD.h - .003, -W / 2, 0, 0, 0, ahinge);
     add(new THREE.BoxGeometry(.01, .07, .045), std('#1a1a1e', .4), .012, 1.2, -W + .1, 0, 0, 0, ahinge);
     add(new THREE.BoxGeometry(.004, .008, .008), new THREE.MeshBasicMaterial({ color: '#3dff7a', toneMapped: false }), .018, 1.225, -W + .1, 0, 0, 0, ahinge);
+    // (and a sign, like every other door in the office: nothing to see here)
+    const plate = paint(512, 128, (c, w, h) => { c.fillStyle = '#2c2f33'; c.fillRect(0, 0, w, h); c.strokeStyle = '#8a9096'; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = '#eef0f2'; c.font = '600 46px "Bricolage Grotesque", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('STATIONERY CUPBOARD', w / 2, h / 2 + 2); });
+    add(new THREE.PlaneGeometry(.4, .1), new THREE.MeshStandardMaterial({ map: plate, roughness: .5 }), .009, 1.62, -W / 2, 0, Math.PI / 2, 0, ahinge);
   }
   let adOpen = 0, adWant = 0, adFound = false, adBroken = false, adBusy = false, inArm = false;
   const fade = document.createElement('div'); fade.style.cssText = 'position:absolute;inset:0;z-index:44;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s'; hallEl.append(fade);
@@ -540,14 +543,19 @@ export function makeEggs(E){
     if(adBusy) return; adBusy = true; fade.style.opacity = '1'; tone(880, 0, .35, { type: 'sine', vol: .03, f2: 1760 }); hiss(0, .4, { vol: .02, freq: 3000, q: 1 });
     setTimeout(() => { player.x = to.x; player.z = to.z; player.heading = heading; E.setLook && E.setLook(0, 0); then && then(); fade.style.opacity = '0'; setTimeout(() => { adBusy = false; }, 400); }, 380);
   }
+  // (how far the machine's been shoved off its spot, or whether it's over or gone)
+  const vendUp = new THREE.Vector3();
+  function vendClear(far){
+    if(!vend.parent || !vend.visible) return true;
+    const v = vend.getWorldPosition(new THREE.Vector3()); vendUp.set(0, 1, 0).applyQuaternion(vend.getWorldQuaternion(new THREE.Quaternion()));
+    return Math.hypot(v.x - VHOME.x, v.z - VHOME.z) > far || vendUp.y < .9;
+  }
   function updateArmoury(dt){
     if(!arm) return;
     // (found: the machine's been shoved off it, or it's gone. Gone for good: the plaster round it knocked through)
     if(!adFound && !adBroken){
-      const v = vend.parent ? vend.getWorldPosition(new THREE.Vector3()) : null;
-      if(!v || !vend.visible || Math.hypot(v.x - VHOME.x, v.z - VHOME.z) > .65 || Math.abs(vend.rotation.x) + Math.abs(vend.rotation.z) > .6){ adFound = true; adoor.visible = true; }
+      if(vendClear(.35)){ adFound = true; adoor.visible = true; }
     }
-    if(!adBroken && office.breakWall && office.breakWall.panels.some(p => (p.c === 2 || p.c === 3) && p.r < 3 && p.gone)){ adBroken = true; adoor.visible = false; } // (the trick doesn't work with a hole in it)
     inArm = player.x < arm.x1 && player.x > arm.x0 && player.z > arm.z0 && player.z < arm.z1;
     arm.group.visible = inArm || adBusy || adOpen > .05;
     if(inArm){ // the way out
@@ -556,7 +564,8 @@ export function makeEggs(E){
     }
     if(!adFound || adBroken) return;
     const dx = player.x - AD.x, dz = player.z - (AD.z0 + AD.z1) / 2, d = Math.hypot(dx, dz);
-    if(!adWant && dx > 0 && d < 1.6){ adWant = 1; tone(220, 0, .25, { type: 'sine', vol: .03, f2: 330 }); hiss(0, .5, { vol: .02, freq: 2000, q: 2 }); if(!load('armouryFound', false)){ keep('armouryFound', true); say('There was a door behind the vending machine.', 2600); } }
+    // (it won't open into the machine: shove it right out of the way)
+    if(!adWant && dx > 0 && d < 1.6 && vendClear(.85)){ adWant = 1; tone(220, 0, .25, { type: 'sine', vol: .03, f2: 330 }); hiss(0, .5, { vol: .02, freq: 2000, q: 2 }); if(!load('armouryFound', false)){ keep('armouryFound', true); say('There was a door behind the vending machine.', 2600); } }
     if(adWant && d > 3.5) adWant = 0;
     const was = adOpen; adOpen += (adWant - adOpen) * Math.min(1, dt * 3); if(Math.abs(adOpen - adWant) < .002) adOpen = adWant;
     if(adOpen !== was){ ahinge.rotation.y = -1.75 * adOpen; alight.visible = adOpen > .01; }

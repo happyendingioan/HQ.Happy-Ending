@@ -158,10 +158,10 @@ export function buildOffice(ctx){
   const PART = { x0: RECEPTION.x1, x1: OFFICE.x0 };
   const solidBox = (x0, z0, x1, z1, mat = M.wall, h = H) => { part(mat, new THREE.BoxGeometry(x1 - x0, h, z1 - z0), (x0 + x1) / 2, h / 2, (z0 + z1) / 2); fillRect(x0 - .02, z0 - .02, x1 + .02, z1 + .02, 1);
     for(const [a, b, c, d] of [[x0, z0 - .01, x1, z0 - .01], [x0, z1 + .01, x1, z1 + .01], [x0 - .01, z0, x0 - .01, z1], [x1 + .01, z0, x1 + .01, z1]]) part(M.skirting, new THREE.BoxGeometry(Math.max(.02, Math.abs(c - a)), .1, Math.max(.02, Math.abs(d - b))), (a + c) / 2, .05, (b + d) / 2); };
-  solidBox(PART.x0, 0, PART.x1, 1.6); solidBox(PART.x0, 7.05, PART.x1, GALLERY.z0);
+  solidBox(PART.x0, 0, PART.x1, 1.6); solidBox(PART.x0, 5.55, PART.x1, GALLERY.z0); // (solid from here on: the stationery cupboard's door is in it)
   // its stretch by the vending machine is plasterboard: in blocks (physics.js knocks them out with the sledgehammer, a grenade)
   const breakWall = (() => {
-    const z0 = 4.05, z1 = 7.05, cols = 4, rows = 5, cw = (z1 - z0) / cols, rh = H / rows, x0 = PART.x0, x1 = PART.x1;
+    const z0 = 4.05, z1 = 5.55, cols = 2, rows = 5, cw = (z1 - z0) / cols, rh = H / rows, x0 = PART.x0, x1 = PART.x1;
     fillRect(x0 - .02, z0 - .02, x1 + .02, z1 + .02, 1);
     const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(x1 - x0, rh, cw), M.wall, cols * rows), panels = [], o = new THREE.Object3D();
     for(let c = 0; c < cols; c++) for(let r = 0; r < rows; r++){
