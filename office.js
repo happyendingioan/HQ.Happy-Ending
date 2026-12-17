@@ -178,6 +178,66 @@ export function buildOffice(ctx){
     }
     return { panels, mesh, open, rows, cols };
   })();
+  /* ---------- the armoury: a long white room nobody can reach, in the dead space behind reception. You only get in by the door
+     behind the vending machine (eggs.js), and it doesn't lead here, not really: it's far bigger than the gap behind that wall.
+     Lit display walls, glossy black cabinets, round lights in the ceiling; every gun on the walls works (physics.js) ---------- */
+  const armoury = (() => {
+    const X0 = -7.15, X1 = 3.27, Z0 = 7.32, Z1 = 11.38, AH = 3.3, ZC = (Z0 + Z1) / 2, L = X1 - X0, W = Z1 - Z0;
+    const g = new THREE.Group(); g.name = 'armoury'; g.userData.room = true; g.visible = false; root.add(g);
+    const A = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => add(geo, mat, x, y, z, rx, ry, rz, g);
+    const white = std('#f3f3f0', .55, { emissive: '#b9b9b4' }), black = std('#0c0c0f', .18, { metalness: .2 }), chrome = std('#c9ced4', .25, { metalness: .5, emissive: '#2a2c30' });
+    const glowM = new THREE.MeshBasicMaterial({ color: '#f6f8ff', toneMapped: false }), lampM = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
+    // the shell: floor (glossy black), ceiling, walls
+    A(new THREE.PlaneGeometry(L, W), std('#060608', .12, { metalness: .3 }), (X0 + X1) / 2, .002, ZC, -Math.PI / 2);
+    A(new THREE.PlaneGeometry(L, W), std('#dcdcd8', .6, { emissive: '#7c7c78' }), (X0 + X1) / 2, AH, ZC, Math.PI / 2);
+    A(new THREE.PlaneGeometry(L, AH), white, (X0 + X1) / 2, AH / 2, Z0, 0, 0);
+    A(new THREE.PlaneGeometry(L, AH), white, (X0 + X1) / 2, AH / 2, Z1, 0, Math.PI);
+    A(new THREE.PlaneGeometry(W, AH), white, X0, AH / 2, ZC, 0, Math.PI / 2);
+    A(new THREE.PlaneGeometry(W, AH), white, X1, AH / 2, ZC, 0, -Math.PI / 2);
+    // round lights, in a row down the middle, each in a shallow ring
+    for(let x = X0 + 1.4; x < X1 - .8; x += 2.35){
+      A(new THREE.CircleGeometry(.78, 40), lampM, x, AH - .02, ZC, Math.PI / 2);
+      A(new THREE.TorusGeometry(.8, .025, 6, 48), std('#d6d6d2', .5), x, AH - .025, ZC, Math.PI / 2);
+    }
+    // the long walls: black cabinets below, lit display panels above (the guns hang on these), black uprights between
+    const slots = [];
+    for(const side of [0, 1]){
+      const z = side ? Z1 : Z0, dir = side ? -1 : 1, ry = side ? Math.PI : 0;
+      A(new THREE.BoxGeometry(L - 1.6, .92, .55), black, (X0 + X1) / 2 - .35, .46, z + dir * .275);
+      A(new THREE.BoxGeometry(L - 1.6, .025, .57), chrome, (X0 + X1) / 2 - .35, .935, z + dir * .285);
+      A(new THREE.PlaneGeometry(L - 1.6, 1.45), glowM, (X0 + X1) / 2 - .35, 1.95, z + dir * .012, 0, ry);
+      for(let x = X0 + .45; x <= X1 - .7 + .01; x += (L - 1.6) / 4) A(new THREE.BoxGeometry(.06, 1.6, .06), black, x, 1.95, z + dir * .04);
+      A(new THREE.BoxGeometry(L - 1.6, .05, .08), black, (X0 + X1) / 2 - .35, 2.7, z + dir * .04); A(new THREE.BoxGeometry(L - 1.6, .05, .08), black, (X0 + X1) / 2 - .35, 1.2, z + dir * .04);
+      fillRect(X0 + .4, side ? Z1 - .62 : Z0, X1 - .7, side ? Z1 : Z0 + .62, 1);
+      // guns hung on each panel, on their sides, barrels along the wall: two to a panel (one, for the big one)
+      const yw = new THREE.Vector3(side ? 1 : -1, 0, 0), zw = new THREE.Vector3(0, 1, 0), xw = new THREE.Vector3().crossVectors(yw, zw);
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xw, yw, zw));
+      const per = side ? [2, 2, 1, 2] : [2, 2, 2, 2], w = (L - 1.6) / 4;
+      per.forEach((n, i) => { for(let r = 0; r < n; r++) slots.push({ wall: side, pos: new THREE.Vector3(X0 + .45 + w * (i + .5), n === 1 ? 1.95 : r ? 1.6 : 2.3, z + dir * .09), q, along: yw }); });
+    }
+    // (the lights, again in the glossy floor: a faint reflection)
+    for(let x = X0 + 1.4; x < X1 - .8; x += 2.35) A(new THREE.CircleGeometry(.7, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .16, depthWrite: false, toneMapped: false }), x, .006, ZC, -Math.PI / 2);
+    // the far end: a pedestal, lit from below, with the smallest gun in the room on it
+    A(new THREE.CylinderGeometry(.32, .38, 1.02, 32), white, X0 + .9, .51, ZC);
+    A(new THREE.CylinderGeometry(.34, .34, .02, 32), glowM, X0 + .9, 1.03, ZC);
+    A(new THREE.TorusGeometry(.4, .012, 6, 40), new THREE.MeshBasicMaterial({ color: '#8fd8ff', toneMapped: false }), X0 + .9, .02, ZC, Math.PI / 2);
+    block(X0 + .9, ZC, .8, .8);
+    { const yw = new THREE.Vector3(0, 0, 1), zw = new THREE.Vector3(0, 1, 0), xw = new THREE.Vector3().crossVectors(yw, zw);
+      slots.push({ wall: 2, pos: new THREE.Vector3(X0 + .9, 1.09, ZC), q: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xw, yw, zw)), along: yw }); }
+    // the long table down the middle: glossy black on chrome legs
+    A(new THREE.BoxGeometry(4.6, .05, .9), black, -1.6, .9, ZC);
+    for(const x of [-3.7, .5]) for(const dz of [-.33, .33]) A(new THREE.CylinderGeometry(.03, .03, .88, 10), chrome, x, .44, ZC + dz);
+    block(-1.6, ZC, 4.7, 1.0);
+    // the way out: a plain white door in the end wall, a thin dark gap round it, and a sign
+    A(new THREE.PlaneGeometry(.96, 2.16), std('#1b1b1e', .6), X1 - .004, 1.08, ZC, 0, -Math.PI / 2);
+    A(new THREE.PlaneGeometry(.9, 2.12), std('#fbfbf8', .5, { emissive: '#d0d0cc' }), X1 - .008, 1.06, ZC, 0, -Math.PI / 2);
+    A(new THREE.BoxGeometry(.02, .02, .14), chrome, X1 - .03, 1.02, ZC - .32);
+    const sign = paint(256, 64, (c, w, h) => { c.fillStyle = '#111'; c.fillRect(0, 0, w, h); c.fillStyle = '#7dffb0'; c.font = '700 36px "Bricolage Grotesque", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('BACK TO WORK →', w / 2, h / 2 + 2); });
+    A(new THREE.PlaneGeometry(.66, .165), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false }), X1 - .01, 2.4, ZC, 0, -Math.PI / 2);
+    fillRect(X0 + .12, Z0 + .12, X1 - .12, Z1 - .12, 0);
+    fillRect(X0 + .4, Z0, X1 - .7, Z0 + .62, 1); fillRect(X0 + .4, Z1 - .62, X1 - .7, Z1, 1); block(X0 + .9, ZC, .8, .8); block(-1.6, ZC, 4.7, 1.0);
+    return { group: g, x0: X0, x1: X1, z0: Z0, z1: Z1, zc: ZC, slots, enter: { x: X1 - .9, z: ZC }, exit: { x: X1, z: ZC } };
+  })();
   // the office: its back wall (windows over the breakout area) and its right-hand wall (the toilets, the little door)
   wall(GALLERY.x1, OFFICE.z1, OFFICE.x1, OFFICE.z1);
   wall(OFFICE.x1, 0, OFFICE.x1, OFFICE.z1, M.wall, [[TDOOR.z - .5, TDOOR.z + .5, 2.1], [LITTLE_DOOR.z - LITTLE_DOOR.w / 2, LITTLE_DOOR.z + LITTLE_DOOR.w / 2, LITTLE_DOOR.h]]);
@@ -781,7 +841,7 @@ export function buildOffice(ctx){
     glassIn: { x: RECEPTION.x0 + 1.2, z: (GLASS.z0 + GLASS.z1) / 2, heading: -Math.PI / 2 }, // just inside the street doors, facing in (coming back from street/)
     bounds: { x0: ROOM.x0 + .1, x1: ROOM.x1 - .1, z0: .1, z1: ROOM.z1 - .1 },
     // something lying about to jump over (no more than that)
-    obstacles: OBSTACLES, breakWall, fusebox,
+    obstacles: OBSTACLES, breakWall, fusebox, armoury,
     fax, copiers, panels, fixtures: FIX, solid: block, wallMat: M.wall, wallH: H, monitors: PLACE.filter(p => p.m === 'computer_monitor'), counter: { x0: -1.45, x1: 1.5, z0: 4.2, top: 1.09 },
     knockables, brochure, glassDoors, whiteboard: () => keepers.whiteboard && keepers.whiteboard[0], fillWhiteboard, littleDoor, glow, galleryGroup, galleryRuns, galleryAmount, inGallery, merge,
     windowAt, sky,

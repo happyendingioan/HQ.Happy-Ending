@@ -354,7 +354,7 @@ export function makePhysics(ctx){
     ui.hidden = !held; btn.hidden = !(held && touch);
     if(!held) return;
     if(held.tool){
-      const t = TOOLS[held.tool], use = t.kind === 'ignite' ? 'hold to light' : t.kind === 'spray' ? 'hold to spray' : t.kind === 'blow' ? 'hold to blow' : t.kind === 'gun' ? (ctx.locked && !ctx.locked() ? 'aim (then click to fire)' : 'fire') : t.kind === 'throw' ? 'throw it' : 'swing';
+      const t = TOOLS[held.tool], use = t.kind === 'ignite' ? 'hold to light' : t.kind === 'spray' ? 'hold to spray' : t.kind === 'blow' ? 'hold to blow' : SHOOT.has(t.kind) ? (!touch && ctx.locked && !ctx.locked() ? 'aim (then click to fire)' : t.auto || t.kind === 'beam' || t.kind === 'flame' ? 'fire (hold it down)' : 'fire') : t.kind === 'throw' ? 'throw it' : 'swing';
       ui.textContent = touch ? `${t.name} · tap to ${use}` : `${t.name} · click to ${use}${t.kind === 'throw' ? '' : ' · right click or G to throw it'} · Q to put it ${t.kind === 'throw' ? 'back' : 'down'}`;
       btn.textContent = t.kind === 'throw' ? 'Put it back' : 'Drop it'; return;
     }
@@ -376,6 +376,8 @@ export function makePhysics(ctx){
   function letGo(){ const h = held; held = null; refreshUI(); if(!h || h.tool) return h; h.it.body.setBodyType(R.RigidBodyType.Dynamic, true); h.it.dirty = true; h.it.kicked = performance.now(); return h; }
   function putDown(){
     if(!held) return false;
+    const arm = office.armoury;
+    if(held.tool && RACK.includes(held.tool) && arm && player.x > arm.x0 && player.x < arm.x1 && player.z > arm.z0 && player.z < arm.z1){ fx.remove(model(held.tool)); held = null; refreshUI(); release(); say('Back on the wall.', 1200); return true; } // (in the armoury: Q hangs it back up)
     if(held.tool){ if(held.tool === 'grenade'){ fx.remove(model('grenade')); held = null; refreshUI(); say('Back in the box.', 1400); } else dropTool(V(0, 0, 0)); return true; }
     const h = letGo(); h.it.body.setLinvel({ x: h.vel.x * .5, y: Math.min(0, h.vel.y), z: h.vel.z * .5 }, true); h.it.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     return true;
@@ -476,10 +478,30 @@ export function makePhysics(ctx){
     lighter: { name: 'Lighter', the: 'the lighter', kind: 'ignite', len: .07, mass: .05 },
     extinguisher: { name: 'Fire extinguisher', the: 'the fire extinguisher', kind: 'spray', len: .55, mass: 6 },
     blower: { name: 'Leaf blower', the: 'the leaf blower', kind: 'blow', len: .85, mass: 4 },
+    // the armoury's (office.js: armoury; on its walls, take one and bring it back into the office). Made up, all of them
+    pistol: { name: 'Pistol', the: 'the pistol', kind: 'gun', len: .24, mass: 1, reload: .2, shot: 1, spread: .004, push: 5, harm: 38, kick: .035, snd: 'pistol' },
+    goldgun: { name: 'Golden pistol', the: 'the golden pistol', kind: 'gun', len: .26, mass: 1.4, reload: .32, shot: 1, spread: .002, push: 8, harm: 70, kick: .06, snd: 'pistol' },
+    revolver: { name: 'Big revolver', the: 'the big revolver', kind: 'gun', len: .34, mass: 1.8, reload: .45, shot: 1, spread: .002, push: 11, harm: 95, kick: .09, snd: 'pistol' },
+    smg: { name: 'Little machine gun', the: 'the little machine gun', kind: 'gun', auto: true, len: .46, mass: 2.6, reload: .06, shot: 1, spread: .045, push: 3, harm: 11, kick: .008, snd: 'mg' },
+    shotgun: { name: 'Pump shotgun', the: 'the shotgun', kind: 'gun', len: .86, mass: 3.6, reload: .7, shot: 9, spread: .09, push: 7, harm: 30, kick: .09, blast: 1.2, snd: 'shotgun' },
+    sniper: { name: 'Long rifle', the: 'the long rifle', kind: 'gun', len: 1.08, mass: 6, reload: 1.1, shot: 1, spread: 0, push: 16, harm: 230, kick: .11, snd: 'shotgun' },
+    disint: { name: 'Disintegrator', the: 'the disintegrator', kind: 'beam', len: .6, mass: 4, dps: 430, color: '#c06cff' },
+    zapper: { name: 'Zapper', the: 'the zapper', kind: 'bolt', len: .32, mass: 1, reload: .09, speed: 36, harm: 40, color: '#7dff4f' },
+    mg: { name: 'Machine gun', the: 'the machine gun', kind: 'gun', auto: true, len: .72, mass: 5, reload: .075, shot: 1, spread: .03, push: 5, harm: 16, kick: .012, snd: 'mg' },
+    minigun: { name: 'Minigun', the: 'the minigun', kind: 'gun', auto: true, spin: true, len: .8, mass: 14, reload: .038, shot: 1, spread: .055, push: 5, harm: 12, kick: .006, snd: 'mg' },
+    rocket: { name: 'Rocket launcher', the: 'the rocket launcher', kind: 'rocket', len: 1.05, mass: 7, reload: 1.4, speed: 22, power: 1.15, rockets: 1 },
+    triple: { name: 'Triple rocket launcher', the: 'the triple rocket launcher', kind: 'rocket', len: .95, mass: 9, reload: 2, speed: 19, power: .62, rockets: 3 },
+    laser: { name: 'Alien laser', the: 'the alien laser', kind: 'beam', len: .55, mass: 3, dps: 260, color: '#5cff8a' },
+    raygun: { name: 'Ray gun', the: 'the ray gun', kind: 'bolt', len: .36, mass: 1.2, reload: .17, speed: 32, harm: 70, color: '#ff4fd8' },
+    flamer: { name: 'Flamethrower', the: 'the flamethrower', kind: 'flame', len: .85, mass: 9, range: 5 },
+    tiny: { name: 'The Pipsqueak', the: 'the Pipsqueak', kind: 'blaster', len: .11, mass: .2, reload: 2.2, power: 1.45, speed: 26 },
   };
   const tool = () => held && held.tool ? TOOLS[held.tool] : null;
+  const SHOOT = new Set(['gun', 'rocket', 'beam', 'bolt', 'flame', 'blaster']); // (the guns: shooter-style, the dot in the middle of the screen)
+  const RACK = ['pistol', 'revolver', 'mg', 'smg', 'minigun', 'shotgun', 'sniper', 'flamer', 'laser', 'disint', 'raygun', 'zapper', 'rocket', 'triple', 'goldgun', 'tiny']; // (the armoury's slots, in order: office.js)
   const toolG = {};  // their models (one of each), along +y from the handle, made the first time
   const std = (color, rough = .6, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const glowMat = c => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
   function model(kind){
     if(toolG[kind]) return toolG[kind];
     const g = new THREE.Group(), add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
@@ -519,6 +541,68 @@ export function makePhysics(ctx){
       add(new THREE.CylinderGeometry(.011, .012, .018, 10), std('#8a8d90', .4, .6), 0, .095, 0);
       const lever = add(new THREE.BoxGeometry(.008, .07, .004), std('#8a8d90', .4, .6), .018, .07, 0); lever.rotation.z = -.25;
       add(new THREE.TorusGeometry(.011, .0018, 6, 14), std('#c9ccd0', .3, .8), -.018, .1, 0);
+    }else if(kind === 'revolver'){
+      const m = std('#c9ced4', .25, .5), dk = std('#2a1a12', .6);
+      add(new THREE.CylinderGeometry(.011, .011, .2, 10), m, 0, .22, .022); add(new THREE.BoxGeometry(.026, .1, .05), m, 0, .1, .012);
+      add(new THREE.CylinderGeometry(.026, .026, .055, 12), m, 0, .12, .01); add(new THREE.BoxGeometry(.008, .2, .012), m, 0, .22, .036);
+      const gr = add(new THREE.BoxGeometry(.026, .05, .11), dk, 0, .035, -.045); gr.rotation.x = .35;
+    }else if(kind === 'shotgun'){
+      const wd = std('#7a4a26', .6), mt = std('#5a5f66', .35, .4);
+      add(new THREE.CylinderGeometry(.014, .014, .62, 10), mt, 0, .55, .015); add(new THREE.CylinderGeometry(.013, .013, .5, 10), mt, 0, .5, -.015);
+      add(new THREE.BoxGeometry(.04, .14, .05), wd, 0, .5, -.012); add(new THREE.BoxGeometry(.04, .18, .06), mt, 0, .2, 0); add(new THREE.BoxGeometry(.04, .2, .07), wd, 0, .03, -.02);
+    }else if(kind === 'sniper'){
+      const gr = std('#4a5a3c', .6, .1), bk = std('#1d1f22', .45, .3);
+      add(new THREE.CylinderGeometry(.009, .011, .55, 10), bk, 0, .8, .01); add(new THREE.BoxGeometry(.04, .32, .07), gr, 0, .4, 0); add(new THREE.BoxGeometry(.035, .22, .08), gr, 0, .1, -.015);
+      add(new THREE.CylinderGeometry(.018, .018, .2, 12), bk, 0, .43, .065); add(new THREE.CylinderGeometry(.022, .018, .03, 12), bk, 0, .54, .065);
+      add(new THREE.BoxGeometry(.03, .045, .08), bk, 0, .3, -.06).rotation.x = .3;
+    }else if(kind === 'pistol' || kind === 'goldgun'){
+      const m = kind === 'goldgun' ? std('#e3b43c', .3, .45) : std('#34373c', .4, .3), dk = std('#17181b', .6);
+      add(new THREE.BoxGeometry(.03, .2, .042), m, 0, .13, .012); add(new THREE.CylinderGeometry(.008, .008, .03, 8), dk, 0, .24, .006);
+      const gr = add(new THREE.BoxGeometry(.028, .05, .1), kind === 'goldgun' ? std('#f3efe6', .5) : dk, 0, .035, -.04); gr.rotation.x = .25;
+      add(new THREE.TorusGeometry(.016, .003, 6, 12, Math.PI), dk, 0, .085, -.02).rotation.set(0, Math.PI / 2, Math.PI);
+    }else if(kind === 'smg'){
+      const bk = std('#20262c', .45, .25), tl = std('#22c3c9', .4);
+      add(new THREE.BoxGeometry(.045, .26, .075), bk, 0, .2, 0); add(new THREE.CylinderGeometry(.011, .011, .14, 10), bk, 0, .39, .01); add(new THREE.BoxGeometry(.03, .04, .13), tl, 0, .2, -.09); add(new THREE.BoxGeometry(.046, .05, .076), tl, 0, .3, 0); add(new THREE.BoxGeometry(.03, .045, .08), bk, 0, .1, -.06).rotation.x = .3;
+    }else if(kind === 'mg'){
+      const bk = std('#2a2d32', .45, .25), or = std('#ff7a1a', .45);
+      add(new THREE.BoxGeometry(.05, .4, .085), bk, 0, .3, 0); add(new THREE.CylinderGeometry(.012, .012, .26, 10), bk, 0, .62, .012);
+      add(new THREE.CylinderGeometry(.026, .026, .16, 12), std('#3a3e44', .5, .3), 0, .56, .012);
+      add(new THREE.BoxGeometry(.045, .17, .07), bk, 0, .05, -.01); add(new THREE.BoxGeometry(.032, .05, .14), or, 0, .3, -.1);
+      add(new THREE.BoxGeometry(.052, .06, .088), or, 0, .45, 0); add(new THREE.BoxGeometry(.03, .045, .08), bk, 0, .17, -.07).rotation.x = .3;
+    }else if(kind === 'minigun'){
+      const ch = std('#b8bec6', .3, .45), rd = std('#c4161c', .45);
+      add(new THREE.CylinderGeometry(.065, .065, .26, 16), rd, 0, .17, 0);
+      const bar = new THREE.Group(); bar.name = 'barrels'; bar.position.y = .3; g.add(bar);
+      for(let i = 0; i < 6; i++){ const a = i / 6 * Math.PI * 2, b = new THREE.Mesh(new THREE.CylinderGeometry(.009, .009, .5, 8), ch); b.position.set(Math.cos(a) * .03, .25, Math.sin(a) * .03); bar.add(b); }
+      for(const y of [.06, .44]){ const r = new THREE.Mesh(new THREE.CylinderGeometry(.045, .045, .02, 16), ch); r.position.y = y; bar.add(r); }
+      add(new THREE.BoxGeometry(.03, .14, .03), std('#222', .6), 0, .2, .09); add(new THREE.BoxGeometry(.03, .03, .07), std('#222', .6), 0, .1, -.08);
+    }else if(kind === 'rocket' || kind === 'triple'){
+      const main = kind === 'rocket' ? std('#f2f0ea', .45) : std('#6b3fd0', .4, .2), band = kind === 'rocket' ? std('#ff5a1f', .45) : std('#3dffd0', .4);
+      const tubes = kind === 'rocket' ? [[0, 0, .055]] : [[-.035, -.02, .038], [.035, -.02, .038], [0, .035, .038]];
+      for(const [x, z, r] of tubes){ add(new THREE.CylinderGeometry(r, r, .95, 16, 1, true), main, x, .5, z); add(new THREE.CylinderGeometry(r * 1.25, r, .08, 16, 1, true), main, x, .99, z); add(new THREE.CylinderGeometry(r * 1.02, r * 1.02, .05, 16), band, x, .2, z); add(new THREE.CylinderGeometry(r * 1.02, r * 1.02, .04, 16), band, x, .8, z); add(new THREE.CircleGeometry(r * .9, 16), std('#111', .8), x, .96, z).rotation.x = -Math.PI / 2; }
+      add(new THREE.BoxGeometry(.03, .05, .12), std('#222', .6), 0, .42, -.1).rotation.x = .3; add(new THREE.BoxGeometry(.04, .1, .06), std('#333', .5), .07, .6, .02);
+    }else if(kind === 'laser' || kind === 'disint'){
+      const ch = kind === 'disint' ? std('#d8b35a', .3, .45) : std('#cdd4dc', .25, .5), gl = glowMat(TOOLS[kind].color);
+      lathe([[0, 0], [.02, 0], [.025, .1], [.05, .16], [.06, .26], [.045, .36], [.022, .42], [.018, .55], [0, .55]], ch, 16);
+      for(const y of [.2, .26, .32]) add(new THREE.TorusGeometry(.058, .008, 6, 20), gl, 0, y, 0).rotation.x = Math.PI / 2;
+      add(new THREE.SphereGeometry(.02, 12, 8), gl, 0, .55, 0); add(new THREE.BoxGeometry(.025, .04, .1), std('#2b2f36', .5), 0, .08, -.06).rotation.x = .3;
+      for(let i = 0; i < 3; i++){ const f = add(new THREE.BoxGeometry(.004, .12, .05), ch, 0, .3, 0); f.rotation.y = i / 3 * Math.PI * 2; f.translateZ(.07); }
+    }else if(kind === 'raygun' || kind === 'zapper'){
+      const rd = kind === 'zapper' ? std('#2f8f5a', .35, .2) : std('#e0315f', .35, .2), ch = std('#d9dde2', .25, .5), gl = glowMat(TOOLS[kind].color);
+      lathe([[0, .06], [.04, .06], [.045, .12], [.03, .2], [.02, .3], [.028, .33], [0, .34]], ch, 16);
+      for(const y of [.14, .2, .26]) add(new THREE.CylinderGeometry(.034 - (y - .14) * .08, .034 - (y - .14) * .08, .012, 14), rd, 0, y, 0);
+      add(new THREE.SphereGeometry(.014, 10, 8), gl, 0, .345, 0); add(new THREE.BoxGeometry(.024, .03, .09), rd, 0, .04, -.05).rotation.x = .35;
+      for(let i = 0; i < 3; i++){ const f = add(new THREE.BoxGeometry(.003, .07, .04), rd, 0, .11, 0); f.rotation.y = i / 3 * Math.PI * 2 + .5; f.translateZ(.05); }
+    }else if(kind === 'flamer'){
+      const bk = std('#3b3f45', .45, .3), rd = std('#c4161c', .4);
+      add(new THREE.CylinderGeometry(.055, .055, .3, 14), rd, 0, .22, -.09); add(new THREE.SphereGeometry(.055, 12, 8), rd, 0, .37, -.09); add(new THREE.SphereGeometry(.055, 12, 8), rd, 0, .07, -.09);
+      add(new THREE.CylinderGeometry(.018, .022, .62, 10), bk, 0, .5, .01); add(new THREE.CylinderGeometry(.03, .022, .06, 12), bk, 0, .83, .01);
+      add(new THREE.BoxGeometry(.03, .05, .1), std('#222', .6), 0, .12, .04).rotation.x = -.3; add(new THREE.BoxGeometry(.025, .03, .08), std('#222', .6), 0, .4, .06);
+    }else if(kind === 'tiny'){
+      const ch = std('#e4e8ee', .2, .55), gl = glowMat('#7fe9ff');
+      add(new THREE.BoxGeometry(.018, .07, .026), ch, 0, .055, .004); add(new THREE.CylinderGeometry(.008, .006, .02, 10), ch, 0, .1, .006);
+      add(new THREE.TorusGeometry(.009, .002, 6, 14), gl, 0, .108, .006).rotation.x = Math.PI / 2; add(new THREE.BoxGeometry(.016, .03, .03), ch, 0, .015, -.012).rotation.x = .3;
+      add(new THREE.BoxGeometry(.019, .04, .004), gl, 0, .06, .018);
     }
     g.traverse(o => { o.castShadow = true; });
     return toolG[kind] = g;
@@ -534,11 +618,12 @@ export function makePhysics(ctx){
     swing = null; swingQueued = false; reloadT = 0;
     if(ctx.lockMouse) ctx.lockMouse(); // (these are best with the mouse steering: shooter-style)
     const t = TOOLS[kind];
+    if(SHOOT.has(t.kind) && t.kind !== 'gun' || t.auto){ say({ rocket: 'Click to fire. Not too close.', beam: 'Hold the button down to fire. It cuts through anything.', bolt: 'Click to fire.', flame: 'Hold the button down. Stand back.', blaster: 'Click to fire. Brace yourself.' }[t.kind] || 'Hold the button down to fire.', 2600); return true; }
     say(t.kind === 'ignite' ? (touch ? 'Tap and hold near something to set light to it.' : 'Hold the button down, near something, to set light to it.') : t.kind === 'spray' ? 'Hold the button down to spray. Aim at the fire.' : t.kind === 'blow' ? 'Hold the button down to blow.' : t.kind === 'gun' ? (touch ? 'Tap to fire: it shoots straight ahead.' : 'Click to fire: it shoots where the dot is. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
     return true;
   }
   const takeBat = () => takeTool('bat');
-  function park(ly){ ly.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); ly.body.setTranslation({ x: 0, y: -20, z: 0 }, true); const g = model(ly.tool); if(g.parent === office.root) office.root.remove(g); }
+  function park(ly){ ly.parked = true; ly.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); ly.body.setTranslation({ x: 0, y: -20, z: 0 }, true); const g = model(ly.tool); if(g.parent === office.root) office.root.remove(g); }
   function dropTool(vel){ // put down, or thrown: a body of its own (one of each)
     const kind = held.tool, g = model(kind);
     if(kind === 'keyboard') return dropKeyboard(vel);
@@ -560,7 +645,7 @@ export function makePhysics(ctx){
       ly = lying[kind] = { tool: kind, body, out: true, seats: [], r: t.len / 2, p: { m: kind, name: t.the, mass: t.mass, box: new THREE.Box3(V(-r, 0, -r), V(r, t.len, r)), holder: g, ranges: [] } };
       byHandle.set(c.handle, ly);
     }else{ ly.body.setBodyType(R.RigidBodyType.Dynamic, true); ly.body.setTranslation({ x: at.x, y: at.y, z: at.z }, true); }
-    ly.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    ly.parked = false; ly.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     ly.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); if(vel.length() > 5){ ly.body.enableCcd(true); ly.ccd = true; }
     ly.body.setAngvel({ x: vel.length() * (kind === 'axe' ? 2.2 : 1.5), y: 0, z: 0 }, true); // (the axe goes end over end)
     office.root.add(g); g.position.copy(at); g.quaternion.copy(q);
@@ -599,9 +684,12 @@ export function makePhysics(ctx){
   function useTool(ray){
     const t = tool(); if(!t) return;
     if(t.kind === 'swing') startSwing();
-    else if(t.kind === 'gun'){ // (shooter-style only: it fires straight down the middle of the screen. With the mouse free, a click just takes you into it)
+    else if(SHOOT.has(t.kind)){ // (shooter-style only: it fires straight down the middle of the screen. With the mouse free, a click just takes you into it)
       if(!touch && ctx.locked && !ctx.locked()){ if(ctx.lockMouse) ctx.lockMouse(); return; }
-      fire(new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())));
+      start(true).catch(() => {});
+      if(t.auto || t.kind === 'beam' || t.kind === 'flame'){ pressing = true; if(touch) pressT = .9; if(!t.spin) autoT = 0; return; }
+      const r = new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V()));
+      if(t.kind === 'gun') fire(r); else shoot(t, r);
     }
     else if(t.kind === 'throw') throwGrenade(ray.direction.clone());
     else { pressing = true; if(touch) pressT = .9; if(t.kind === 'ignite') noise(.05, 3000, 1500, .1, 3); } // (hold the button down: the lighter, the extinguisher, the blower)
@@ -628,10 +716,12 @@ export function makePhysics(ctx){
     const t = tool(); if(!t) return;
     camera.updateMatrixWorld();
     const now = performance.now();
-    if(t.kind === 'gun'){ // held at the hip, pointing where you're looking; it kicks when it fires
+    if(SHOOT.has(t.kind)){ // held at the hip, pointing where you're looking; it kicks when it fires
       reloadT = Math.max(0, reloadT - dt); kick = Math.max(0, kick - dt * 4);
-      const k = kick * kick, rl = reloadT > 0 ? Math.sin(Math.min(1, (t.reload - reloadT) / t.reload) * Math.PI) : 0; // (tipped down while it reloads)
-      toolPose(-.12, .03 + k * .6 - rl * .5, V(.2, -.25 + k * .05 - rl * .05, -.28 + k * .12)); // (low on the right, pointing straight ahead, like a shooter's)
+      const k = kick * kick, rl = reloadT > 0 && t.reload > .5 ? Math.sin(Math.min(1, (t.reload - reloadT) / t.reload) * Math.PI) : 0; // (tipped down while it reloads)
+      const small = t.len < .4, sh = pressing && (t.auto || t.kind === 'beam' || t.kind === 'flame') ? (Math.random() - .5) * .008 : 0;
+      toolPose(-.12 + sh, .03 + k * (small ? 1.1 : .6) - rl * .5, small ? V(.15 + sh, -.19 + k * .05, -.3 + k * .08) : V(.2 + sh, -.25 + k * .05 - rl * .05, -.28 + k * .12)); // (low on the right, pointing straight ahead, like a shooter's)
+      if(t.spin){ const b = model(held.tool).getObjectByName('barrels'); if(b) b.rotation.y += spin * dt * 40; }
       return;
     }
     if(t.kind === 'throw'){ toolPose(.15, 1.35 + Math.sin(now / 500) * .03, V(.22, -.24, -.36)); return; }
@@ -696,32 +786,37 @@ export function makePhysics(ctx){
   /* ---------- the blunderbuss: a spray of shot from where you're looking. Holes in the walls, things blown about ---------- */
   let holes = null, holeN = 0;
   const HOLES = touch ? 60 : 160;
-  function hole(at, n){
+  function hole(at, n, free){
     if(!holes){ holes = new THREE.InstancedMesh(new THREE.CircleGeometry(.013, 7), new THREE.MeshBasicMaterial({ color: '#141210', transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), HOLES); holes.count = 0; holes.frustumCulled = false; fx.add(holes); }
     const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), n);
     holes.setMatrixAt(holeN % HOLES, new THREE.Matrix4().compose(at.clone().addScaledVector(n, .003), q, V(1, 1, 1).multiplyScalar(.7 + Math.random() * .6)));
-    holeN++; holes.count = Math.min(HOLES, holeN); holes.instanceMatrix.needsUpdate = true; bill(15);
+    holeN++; holes.count = Math.min(HOLES, holeN); holes.instanceMatrix.needsUpdate = true; if(!free) bill(15);
   }
   let tracer = null, tracerT = 0;
   function tracers(pairs){
+    if(tracer && pairs.length < 16) tracer.geometry.setDrawRange(0, pairs.length * 2); else if(tracer) tracer.geometry.setDrawRange(0, Infinity);
     if(!tracer){ tracer = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TOOLS.blunderbuss.shot * 6), 3)), new THREE.LineBasicMaterial({ color: '#ffe9a8', transparent: true, opacity: .7, toneMapped: false })); tracer.frustumCulled = false; fx.add(tracer); }
     const a = tracer.geometry.attributes.position; pairs.forEach(([p, q], i) => { a.setXYZ(i * 2, p.x, p.y, p.z); a.setXYZ(i * 2 + 1, q.x, q.y, q.z); }); a.needsUpdate = true;
     tracer.visible = true; tracerT = .07;
   }
-  function fire(ray){
-    const t = TOOLS.blunderbuss;
-    if(reloadT > 0){ blip(900, 700, .03, .05); return; } // (click: still reloading)
-    reloadT = t.reload; kick = 1; shake(.1, .3); if(ctx.recoil) ctx.recoil(.09);
-    noise(.9, 3600, 90, .95, .6); blip(70, 30, .4, .4); noise(.15, 6000, 3000, .4, 2); setTimeout(() => noise(.25, 900, 2400, .08, 2), 650); setTimeout(() => blip(500, 900, .05, .08), 1000); // (the bang, then the reload)
-    const g = model('blunderbuss'); g.updateMatrixWorld();
-    const muzzle = g.localToWorld(V(0, .92, 0));
-    fireball(muzzle, .35, .1); puff(muzzle, 6, .12, 1.6); sparks(muzzle, 10); flashScreen(.12);
+  function fire(ray, auto){
+    const t = tool(), kind = held.tool;
+    if(reloadT > 0 && !auto){ blip(900, 700, .03, .05); return; } // (click: still reloading)
+    reloadT = t.reload; kick = auto ? Math.min(1, kick + .35) : 1;
+    if(kind === 'blunderbuss'){ shake(.1, .3); if(ctx.recoil) ctx.recoil(.09); noise(.9, 3600, 90, .95, .6); blip(70, 30, .4, .4); noise(.15, 6000, 3000, .4, 2); setTimeout(() => noise(.25, 900, 2400, .08, 2), 650); setTimeout(() => blip(500, 900, .05, .08), 1000); } // (the bang, then the reload)
+    else if(t.snd === 'shotgun'){ shake(.08, .25); if(ctx.recoil) ctx.recoil(t.kick); noise(.6, 3200, 110, .85, .6); blip(75, 32, .3, .35); if(held.tool === 'shotgun') setTimeout(() => { noise(.08, 1500, 800, .2, 3); setTimeout(() => noise(.08, 1200, 700, .2, 3), 140); }, 320); }
+    else if(t.snd === 'mg'){ shake(.02, .08); if(ctx.recoil) ctx.recoil(t.kick); noise(.09, 3000, 300, .5, .8); blip(110, 50, .05, .12); }
+    else { shake(.04, .15); if(ctx.recoil) ctx.recoil(t.kick); noise(.3, 4200, 160, .7, .7); blip(90, 40, .12, .25); noise(.08, 7000, 4000, .25, 2); }
+    const g = model(kind); g.updateMatrixWorld();
+    const muzzle = g.localToWorld(V(0, t.len + .01, 0)), big = kind === 'blunderbuss';
+    fireball(muzzle, big ? .35 : .14, big ? .1 : .05); if(big || Math.random() < .3) puff(muzzle, big ? 6 : 1, big ? .12 : .05, big ? 1.6 : .7); sparks(muzzle, big ? 10 : 2); if(big) flashScreen(.12);
     start(true).catch(() => {});
     if(!live) return;
     const eye = camera.getWorldPosition(V()), aim = ray.direction.clone().normalize(), from = V(player.x, 0, player.z);
     const pairs = [], hits = new Map(), gm = game();
     for(let i = 0; i < t.shot; i++){
-      const d = aim.clone().add(V((Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread)).normalize();
+      const sp = t.spread * (t.spin ? 1 : 1) * (auto ? 1 + kick * .5 : 1);
+      const d = aim.clone().add(V((Math.random() - .5) * sp, (Math.random() - .5) * sp, (Math.random() - .5) * sp)).normalize();
       const h = world.castRayAndGetNormal(new R.Ray(eye, d), 40, true, undefined, undefined, undefined, playerBody);
       const dist = h ? (h.timeOfImpact ?? h.toi) : 30, at = eye.clone().addScaledVector(d, dist);
       pairs.push([muzzle, at]);
@@ -747,7 +842,7 @@ export function makePhysics(ctx){
       hurt(it, t.harm * n * Math.min(1, 6 / Math.max(1, at.distanceTo(eye))), d);
     }
     // right up close, the blast itself shoves everything in front of the muzzle
-    for(const it of items){
+    if(t.blast) for(const it of items){
       if(!it.body || it.gone || it.tool) continue;
       const c = centre(it), to = c.clone().sub(eye), dist = to.length(); if(dist > t.blast) continue;
       to.normalize(); if(to.dot(aim) < .7) continue;
@@ -780,8 +875,8 @@ export function makePhysics(ctx){
       if(n.fuse <= 0){ grenades.splice(i, 1); world.removeRigidBody(n.body); office.root.remove(n.g); explode(V(t.x, t.y + .045, t.z)); }
     }
   }
-  function explode(at){
-    const R0 = TOOLS.grenade.radius, from = V(player.x, 0, player.z);
+  function explode(at, k = 1){
+    const R0 = TOOLS.grenade.radius * k, from = V(player.x, 0, player.z);
     const near = Math.hypot(player.x - at.x, player.z - at.z);
     shake(.3 * Math.max(.2, 1 - near / 12), .7); flashScreen(Math.max(0, 1 - near / 10));
     noise(1.6, 420, 35, .9, .6); blip(70, 28, .7, .4); setTimeout(() => noise(1.1, 2600, 300, .3, 1), 90); setTimeout(() => noise(.6, 5000, 2500, .12, 2), 300);
@@ -1601,6 +1696,164 @@ export function makePhysics(ctx){
     fxL.push({ m, t: 0, life: .6, kind: 'foam', size: .25, v: dir.clone().multiplyScalar(9).add(V((Math.random() - .5) * 1.5, (Math.random() - .5) * 1.5, (Math.random() - .5) * 1.5)), noGrav: true });
   }
 
+  /* ---------- the armoury's guns: rockets, ray-gun bolts, the Pipsqueak's ball (things that fly), the laser's beam, the flamethrower ---------- */
+  let autoT = 0, spin = 0, kickT = 0; const kickDir = V();
+  const shots = []; // { m, glow, pos, vel, kind, life, t, power, harm, trail }
+  function shoot(t, ray){
+    if(reloadT > 0){ blip(900, 700, .03, .05); return; }
+    reloadT = t.reload; kick = 1;
+    const g = model(held.tool); g.updateMatrixWorld();
+    const muzzle = g.localToWorld(V(0, t.len + .02, 0)), aim = ray.direction.clone().normalize(), eye = ray.origin.clone();
+    // (it flies along your line of sight, from just in front of you: so it goes where the dot is)
+    const spawn = (dir, off) => {
+      const pos = eye.clone().addScaledVector(dir, .45).add(off || V());
+      let m, glow = null;
+      if(t.kind === 'rocket'){
+        m = new THREE.Group(); const body = new THREE.Mesh(new THREE.CylinderGeometry(.03, .03, .26, 10).rotateX(Math.PI / 2), std('#e8e6df', .5)); m.add(body);
+        const nose = new THREE.Mesh(new THREE.ConeGeometry(.03, .08, 10).rotateX(Math.PI / 2), std('#ff5a1f', .5)); nose.position.z = .17; m.add(nose);
+        glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#ffb347', blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); glow.scale.setScalar(.25); fx.add(glow);
+      }else{
+        const c = t.kind === 'blaster' ? '#9ff3ff' : t.color;
+        m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: c, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); m.scale.setScalar(t.kind === 'blaster' ? .5 : .22);
+      }
+      m.position.copy(pos); fx.add(m);
+      shots.push({ m, glow, pos, vel: dir.clone().multiplyScalar(t.speed), kind: t.kind, life: 3, t: 0, power: t.power || 1, harm: t.harm || 0, trail: 0 });
+    };
+    if(t.kind === 'rocket'){
+      const right = V(1, 0, 0).applyQuaternion(camera.quaternion), up = V(0, 1, 0).applyQuaternion(camera.quaternion);
+      for(let i = 0; i < t.rockets; i++){ const a = t.rockets > 1 ? i / t.rockets * Math.PI * 2 : 0, o = t.rockets > 1 ? right.clone().multiplyScalar(Math.cos(a) * .12).addScaledVector(up, Math.sin(a) * .12) : V(); setTimeout(() => { if(live) spawn(aim.clone().add(V((Math.random() - .5) * .03, (Math.random() - .5) * .03, (Math.random() - .5) * .03)).normalize(), o); }, i * 110); }
+      shake(.08, .3); if(ctx.recoil) ctx.recoil(.05); noise(.7, 900, 120, .7, .6); noise(1.2, 2400, 600, .2, 1.2); puff(muzzle, 5, .15, 1.4); fireball(muzzle, .3, .1);
+      // (the back-blast, out of the back of the tube)
+      puff(g.localToWorld(V(0, -.05, 0)), 4, .2, 1.2);
+    }else if(t.kind === 'bolt'){
+      spawn(aim); blip(1800, 300, .18, .18); blip(2600, 900, .1, .08); if(ctx.recoil) ctx.recoil(.02);
+    }else if(t.kind === 'blaster'){ // the Pipsqueak: tiny, and it throws you across the room
+      spawn(aim); flashScreen(.35); shake(.35, .5); noise(.6, 300, 60, 1, .5); blip(60, 25, .5, .5); blip(3000, 200, .3, .15); fireball(muzzle, .5, .15);
+      if(ctx.recoil) ctx.recoil(.55); kickT = .35; kickDir.set(-aim.x, 0, -aim.z).normalize();
+      if(Math.random() < .5) setTimeout(() => say(pickOne(['Whoa.', 'Ow. My arm.', 'Small, isn\'t it.', 'That\'s a lot of gun.']), 1600), 500);
+    }
+  }
+  const pickOne = a => a[Math.floor(Math.random() * a.length)];
+  function updateShots(dt){
+    if(kickT > 0){ kickT -= dt; if(ctx.pushPlayer) ctx.pushPlayer(kickDir.x * dt * 9, kickDir.z * dt * 9); }
+    for(let i = shots.length - 1; i >= 0; i--){
+      const s = shots[i]; s.t += dt;
+      const step = s.vel.length() * dt, dir = s.vel.clone().normalize();
+      let hit = null;
+      if(live) hit = world.castRayAndGetNormal(new R.Ray(s.pos, dir), step, true, undefined, undefined, undefined, playerBody);
+      if(s.t > s.life || hit){
+        const at = hit ? s.pos.clone().addScaledVector(dir, hit.timeOfImpact ?? hit.toi) : s.pos.clone();
+        if(hit) impact(s, at, dir, hit);
+        fx.remove(s.m); if(s.glow) fx.remove(s.glow); shots.splice(i, 1); continue;
+      }
+      s.pos.addScaledVector(dir, step); s.m.position.copy(s.pos);
+      if(s.kind === 'rocket'){ s.m.lookAt(s.pos.clone().add(dir)); s.glow.position.copy(s.pos).addScaledVector(dir, -.18); s.glow.scale.setScalar(.18 + Math.random() * .12); s.trail -= dt; if(s.trail <= 0){ s.trail = .03; puff(s.pos.clone().addScaledVector(dir, -.2), 1, .06, 1.2); } }
+      else if(s.kind === 'blaster'){ s.m.scale.setScalar(.4 + Math.random() * .2); }
+    }
+  }
+  function impact(s, at, dir, h){
+    const nrm = V(h.normal.x, h.normal.y, h.normal.z);
+    if(s.kind === 'rocket' || s.kind === 'blaster'){ explode(at.clone().addScaledVector(nrm, .15), s.power); if(s.kind === 'blaster'){ flashScreen(.5); shake(.4, .6); } return; }
+    // a ray-gun bolt: a scorched hole, or whatever it hit knocked, hurt and set smouldering
+    const it = byHandle.get(h.collider.handle), pn = panelBy.get(h.collider.handle);
+    sparks(at, 8); fireball(at, .2, .12); blip(400, 120, .08, .08);
+    if(pn){ hitPanel(pn, .6, dir); hole(at, nrm, true); return; }
+    if(!it){ if(nrm.y < -.8 && at.y > 2.1) ceilingHit(at); else { hole(at, nrm, true); scorchAt(at, nrm); hitFixtures(at, .15, .8); } return; }
+    if(it.gone || it.tool) return;
+    detach(it); if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
+    const j = 6; it.body.applyImpulseAtPoint({ x: dir.x * j, y: dir.y * j + 1, z: dir.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now(); it.thrownFrom = V(player.x, 0, player.z);
+    smashGlass(it); it.heat = (it.heat || 0) + .45 * flamOf(it.p); if(it.heat >= 1) ignite(it); hurt(it, s.harm, dir);
+  }
+  function scorchAt(at, n){ if(n.y > .8) scorch(V(at.x, 0, at.z), .25); }
+  // the laser: a beam straight out, as long as you hold the button; whatever it's on cuts, burns, goes
+  let beam = null, beamDot = null, beamT = 0, beamMark = 0;
+  function updateBeam(dt, t, on){
+    if(!beam){
+      beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, .5, 0), new THREE.MeshBasicMaterial({ color: t.color, transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      beamDot = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: t.color, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); fx.add(beam); fx.add(beamDot);
+    }
+    beam.visible = beamDot.visible = on; if(!on) return;
+    const g = model(held.tool); g.updateMatrixWorld();
+    const muzzle = g.localToWorld(V(0, t.len, 0)), eye = camera.getWorldPosition(V()), aim = camera.getWorldDirection(V());
+    let dist = 30, h = null;
+    if(live){ h = world.castRayAndGetNormal(new R.Ray(eye, aim), 30, true, undefined, undefined, undefined, playerBody); if(h) dist = h.timeOfImpact ?? h.toi; }
+    const end = eye.clone().addScaledVector(aim, dist), len = end.distanceTo(muzzle);
+    beam.position.copy(muzzle); beam.quaternion.setFromUnitVectors(V(0, 1, 0), end.clone().sub(muzzle).normalize()); const w = .008 + Math.random() * .006; beam.scale.set(w, len, w);
+    beamDot.position.copy(end); beamDot.scale.setScalar(.18 + Math.random() * .12);
+    beamT -= dt; if(beamT <= 0){ beamT = .11; noise(.12, 1400 + Math.random() * 300, 1500, .09, 4); blip(220 + Math.random() * 30, 220, .1, .03); }
+    if(ctx.recoil && Math.random() < .3) ctx.recoil(.002);
+    if(!h) return;
+    const nrm = V(h.normal.x, h.normal.y, h.normal.z), it = byHandle.get(h.collider.handle), pn = panelBy.get(h.collider.handle);
+    if(Math.random() < dt * 25) sparks(end, 2);
+    beamMark -= dt;
+    if(pn){ hitPanel(pn, dt * 1.8, aim); if(beamMark <= 0){ beamMark = .06; hole(end, nrm, true); } return; }
+    if(!it){ if(beamMark <= 0){ beamMark = .05; hole(end, nrm, true); if(nrm.y < -.8 && end.y > 2.1 && Math.random() < .25) ceilingHit(end); else hitFixtures(end, .1, .5); if(Math.random() < .2) puffDark(end); } return; }
+    if(it.gone || it.tool) return;
+    detach(it); if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
+    if(it.p.mass < 30) it.body.applyImpulse({ x: aim.x * dt * 2, y: dt, z: aim.z * dt * 2 }, true);
+    it.heat = (it.heat || 0) + dt * 1.3 * flamOf(it.p); if(it.heat >= 1) ignite(it);
+    if(beamMark <= 0){ beamMark = .1; smashGlass(it); puffDark(end); }
+    hurt(it, t.dps * dt, aim);
+  }
+  // the flamethrower: a roaring tongue of fire; whatever's in it catches
+  let roarT = 0;
+  function updateFlamer(dt, t){
+    const g = model(held.tool); g.updateMatrixWorld();
+    const nozzle = g.localToWorld(V(0, t.len, 0)), eye = camera.getWorldPosition(V()), aim = camera.getWorldDirection(V());
+    sprayT -= dt;
+    if(sprayT <= 0){ sprayT = touch ? .05 : .025;
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: new THREE.Color().setHSL(.05 + Math.random() * .06, 1, .55), transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      m.position.copy(nozzle); m.scale.setScalar(.05); fx.add(m);
+      fxL.push({ m, t: 0, life: .55 + Math.random() * .15, kind: 'foam', size: .9, v: aim.clone().multiplyScalar(8.5).add(V((Math.random() - .5) * .9, (Math.random() - .5) * .6 + .5, (Math.random() - .5) * .9)), noGrav: true });
+      while(fxL.length > 160){ const o = fxL.shift(); fx.remove(o.m); o.m.material.dispose(); }
+    }
+    roarT -= dt; if(roarT <= 0){ roarT = .09; noise(.14, 500 + Math.random() * 300, 300, .16, .7); }
+    if(!live) return;
+    for(const o of items){
+      if(!o.body || o.gone || o.tool) continue;
+      const c = centre(o), to = c.clone().sub(eye), d = to.length(); if(d > t.range + o.r) continue; to.normalize(); if(to.dot(aim) < .9 - Math.min(.1, o.r / Math.max(1, d) * .3)) continue;
+      o.heat = (o.heat || 0) + dt * 2.4 * flamOf(o.p); if(o.heat >= 1) ignite(o);
+      if(o.p.mass < 3 && d < 3){ detach(o); o.body.applyImpulse({ x: aim.x * dt * o.p.mass * 3, y: dt * o.p.mass * 2, z: aim.z * dt * o.p.mass * 3 }, true); }
+    }
+    if(Math.random() < dt * 3){ const h = world.castRayAndGetNormal(new R.Ray(eye, aim), t.range, true, undefined, undefined, undefined, playerBody); if(h && h.normal.y > .8){ const at = eye.clone().addScaledVector(aim, h.timeOfImpact ?? h.toi); scorch(V(at.x, 0, at.z), .3); } }
+    if(Math.random() < dt * 1.5) smokeLevel += .02;
+  }
+  function updateGuns(dt){
+    const t = tool();
+    if(!t || !(t.auto || t.kind === 'beam' || t.kind === 'flame')){ if(beam) beam.visible = beamDot.visible = false; spin = Math.max(0, spin - dt * 2); return; }
+    if(pressT > 0){ pressT -= dt; if(pressT <= 0) pressing = false; }
+    if(t.kind === 'beam'){ updateBeam(dt, t, pressing); return; }
+    if(beam) beam.visible = beamDot.visible = false;
+    if(t.kind === 'flame'){ if(pressing) updateFlamer(dt, t); return; }
+    // the machine guns: as long as you hold it down (the minigun has to spin up first)
+    if(t.spin){ spin = pressing ? Math.min(1, spin + dt * 1.6) : Math.max(0, spin - dt * .8); if(pressing && spin < 1 && Math.random() < dt * 10) noise(.08, 300 + spin * 900, 300 + spin * 900, .05, 3); }
+    if(!pressing || (t.spin && spin < .6)) return;
+    autoT -= dt;
+    while(autoT <= 0){ autoT += t.reload; fire(new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), true); if(!held || held.tool == null) break; }
+  }
+
+  /* ---------- the armoury's walls: a gun in each slot (office.js); click one to take it, put it down and it's back ---------- */
+  const racks = [];
+  function setupRacks(){
+    const arm = office.armoury; if(!arm) return;
+    arm.slots.forEach((sl, i) => {
+      const kind = RACK[i]; if(!kind) return;
+      const t = TOOLS[kind], g = model(kind).clone(); g.quaternion.copy(sl.q); g.position.copy(sl.pos).addScaledVector(sl.along, -t.len / 2);
+      g.scale.setScalar(1.35); g.position.copy(sl.pos).addScaledVector(sl.along, -t.len * 1.35 / 2); // (shown a bit bigger than life, and lit from within: they glow on the white)
+      g.traverse(o => { o.userData.noPhys = true; if(o.isMesh && o.material.emissive){ o.material = o.material.clone(); o.material.emissive.copy(o.material.color).multiplyScalar(.5); } }); arm.group.add(g); racks.push({ kind, g });
+    });
+  }
+  const _rc = new THREE.Raycaster();
+  function pickRack(ray, far = REACH){
+    if(!racks.length || !office.armoury.group.visible) return null;
+    _rc.ray.copy(ray); _rc.far = far;
+    let best = null;
+    for(const r of racks){ if(!r.g.visible) continue; const h = _rc.intersectObject(r.g, true)[0]; if(h && (!best || h.distance < best.d)) best = { rack: r, d: h.distance }; }
+    return best;
+  }
+  function updateRacks(){ for(const r of racks){ const ly = lying[r.kind]; r.g.visible = !(held && held.tool === r.kind) && !(ly && !ly.parked); } }
+  setupRacks();
+
   /* ---------- each frame ---------- */
   let acc = 0;
   const walkVel = V(); let lastP = null;
@@ -1608,7 +1861,7 @@ export function makePhysics(ctx){
     if(lastP){ walkVel.set((player.x - lastP.x) / Math.max(dt, 1e-3), 0, (player.z - lastP.z) / Math.max(dt, 1e-3)); if(walkVel.length() > 6) walkVel.set(0, 0, 0); } lastP = { x: player.x, z: player.z };
     shoving = Math.max(0, shoving - dt);
     if(meterT > 0){ meterT -= dt; if(meterT <= 0) meter.hidden = true; }
-    updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt);
+    updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt); updateGuns(dt); updateShots(dt); updateRacks();
     if(!live) return;
     updateFire(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
     for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)
@@ -1633,6 +1886,7 @@ export function makePhysics(ctx){
   // a click (or tap) at something you're not holding: pick it up, or if it's too heavy, shove it
   function act(ray){
     if(held) return false;
+    const rk = pickRack(ray); if(rk){ const h0 = pickThing(ray); if(!h0 || rk.d < h0.d){ if(handsFull()){ say('Your hands are full.', 1800); return true; } takeTool(rk.rack.kind); return true; } }
     if(live){ const h = world.castRay(new R.Ray(ray.origin, ray.direction), REACH, true, undefined, undefined, undefined, playerBody); const ly = h && byHandle.get(h.collider.handle); if(ly && ly.tool) return pickUpTool(ly); } // (a tool on the floor)
     const h = pickThing(ray); if(!h || h.it.tool) return false;
     if(h.it.p.mass > LIFT){ pushTap(h.it, h.at, ray.direction); return true; }
@@ -1645,10 +1899,10 @@ export function makePhysics(ctx){
     holding: () => !!held, holdingTool: () => !!(held && held.tool), holdingBat: () => !!(held && held.tool),
     _wakeAll(){ for(const it of items) if(!it.stuck && it.body){ detach(it); it.body.wakeUp(); } }, // (for testing: everything at once)
     _items: () => items,
-    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, vec: (x, y, z) => V(x, y, z) }) : null,
+    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, racks, shoot, fire, tool, press: on => { pressing = on; }, shots, ray: () => new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), vec: (x, y, z) => V(x, y, z) }) : null,
     _world: () => world,
     // how far along this ray the nearest thing you could pick up (or shove) is: null if there's none in reach
-    aim(ray){ if(held) return null; const h = pickThing(ray); return h ? h.d : null; },
+    aim(ray){ if(held) return null; const h = pickThing(ray), rk = pickRack(ray); const d = Math.min(h ? h.d : 1e9, rk ? rk.d : 1e9); return d < 1e9 ? d : null; },
     // a click (or tap): swing the bat, throw what you're holding, or pick up (or shove) what's in front of you
     click(ray){
       if(held && held.tool){ useTool(ray); return true; }
@@ -1663,8 +1917,10 @@ export function makePhysics(ctx){
     // what you're looking at that you could pick up (or shove), as a prompt: null if nothing
     prompt(ray){
       if(held) return null;
-      const h = pickThing(ray); if(!h) return null;
-      const it = h.it, verb = touch ? 'Tap' : 'Click';
+      const h = pickThing(ray), rk = pickRack(ray), verb = touch ? 'Tap' : 'Click';
+      if(rk && (!h || rk.d < h.d)) return `${verb} ${TOOLS[rk.rack.kind].the} to take it`;
+      if(!h) return null;
+      const it = h.it;
       if(it.tool) return `${verb} ${TOOLS[it.tool].the} to pick it up`;
       const n = theName(it.p), w = kilos(it.p.mass);
       if(it.p.mass > LIFT) return `${verb} ${n} fast to ${it.p.flip ? 'flip' : 'shove'} it${slides(it) ? ' (or walk into it)' : ''} · ${w}`;

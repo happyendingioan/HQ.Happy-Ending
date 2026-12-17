@@ -513,6 +513,56 @@ export function makeEggs(E){
     if(sdOpen > .8 && !inSecurity && dx > 0 && dx < .62 && Math.abs(dz) < .5) enterSecurity();
   }
 
+  /* ---------- the door behind the vending machine: you'd never see it unless you shoved the machine out of the way (or
+     smashed it). It opens out into the office on white light, and through it is the armoury (office.js), a long white room
+     that can't fit where it is. Out through its door at the far end and you're back by the vending machine ---------- */
+  const AD = { x: office.OFFICE.x0, z0: 5.72, z1: 6.5, h: 2.05 }, VHOME = new THREE.Vector3(4.68, 0, 6.1), arm = office.armoury;
+  const adoor = group(AD.x, 0, AD.z1, 0); adoor.userData.noPhys = true; adoor.visible = false;
+  const alight = add(new THREE.PlaneGeometry(AD.z1 - AD.z0, AD.h), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), .003, AD.h / 2, -(AD.z1 - AD.z0) / 2, 0, Math.PI / 2, 0, adoor);
+  alight.visible = false;
+  const ahinge = group(0, 0, 0, 0, adoor);
+  { const wm = office.wallMat, W = AD.z1 - AD.z0;
+    let mat = std('#c9a64a', .95);
+    if(wm){ mat = wm.clone(); mat.side = THREE.DoubleSide; if(wm.map){ const tx = wm.map.clone(); tx.needsUpdate = true; const rep = wm.map.repeat; tx.repeat.set(rep.x * W / 2.8, rep.y * AD.h / (office.wallH || 2.8)); tx.offset.set(rep.x * (2.8 - AD.z1) / 2.8, 0); mat.map = tx; } }
+    add(new THREE.PlaneGeometry(W, AD.h), mat, .006, AD.h / 2, -W / 2, 0, Math.PI / 2, 0, ahinge);
+    add(new THREE.BoxGeometry(.012, .1, W), std('#111114', .6), .012, .05, -W / 2, 0, 0, 0, ahinge);
+    add(new THREE.BoxGeometry(.03, AD.h, W), std('#e8e8e4', .5), -.012, AD.h / 2, -W / 2, 0, 0, 0, ahinge); // (its edge: white, once it's open)
+    // (the only giveaway: a hairline round it, and a tiny keypad with a green light)
+    const seam = std('#3a3220', .9);
+    add(new THREE.BoxGeometry(.004, AD.h, .006), seam, .008, AD.h / 2, -W + .003, 0, 0, 0, ahinge); add(new THREE.BoxGeometry(.004, AD.h, .006), seam, .008, AD.h / 2, -.003, 0, 0, 0, ahinge);
+    add(new THREE.BoxGeometry(.004, .006, W), seam, .008, AD.h - .003, -W / 2, 0, 0, 0, ahinge);
+    add(new THREE.BoxGeometry(.01, .07, .045), std('#1a1a1e', .4), .012, 1.2, -W + .1, 0, 0, 0, ahinge);
+    add(new THREE.BoxGeometry(.004, .008, .008), new THREE.MeshBasicMaterial({ color: '#3dff7a', toneMapped: false }), .018, 1.225, -W + .1, 0, 0, 0, ahinge);
+  }
+  let adOpen = 0, adWant = 0, adFound = false, adBroken = false, adBusy = false, inArm = false;
+  const fade = document.createElement('div'); fade.style.cssText = 'position:absolute;inset:0;z-index:44;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s'; hallEl.append(fade);
+  function warp(to, heading, then){ // (white out, move, white in)
+    if(adBusy) return; adBusy = true; fade.style.opacity = '1'; tone(880, 0, .35, { type: 'sine', vol: .03, f2: 1760 }); hiss(0, .4, { vol: .02, freq: 3000, q: 1 });
+    setTimeout(() => { player.x = to.x; player.z = to.z; player.heading = heading; E.setLook && E.setLook(0, 0); then && then(); fade.style.opacity = '0'; setTimeout(() => { adBusy = false; }, 400); }, 380);
+  }
+  function updateArmoury(dt){
+    if(!arm) return;
+    // (found: the machine's been shoved off it, or it's gone. Gone for good: the plaster round it knocked through)
+    if(!adFound && !adBroken){
+      const v = vend.parent ? vend.getWorldPosition(new THREE.Vector3()) : null;
+      if(!v || !vend.visible || Math.hypot(v.x - VHOME.x, v.z - VHOME.z) > .65 || Math.abs(vend.rotation.x) + Math.abs(vend.rotation.z) > .6){ adFound = true; adoor.visible = true; }
+    }
+    if(!adBroken && office.breakWall && office.breakWall.panels.some(p => (p.c === 2 || p.c === 3) && p.r < 3 && p.gone)){ adBroken = true; adoor.visible = false; } // (the trick doesn't work with a hole in it)
+    inArm = player.x < arm.x1 && player.x > arm.x0 && player.z > arm.z0 && player.z < arm.z1;
+    arm.group.visible = inArm || adBusy || adOpen > .05;
+    if(inArm){ // the way out
+      if(player.x > arm.x1 - .5 && Math.abs(player.z - arm.zc) < .55) warp({ x: AD.x + 1.15, z: (AD.z0 + AD.z1) / 2 }, -Math.PI / 2, () => { adWant = 0; });
+      return;
+    }
+    if(!adFound || adBroken) return;
+    const dx = player.x - AD.x, dz = player.z - (AD.z0 + AD.z1) / 2, d = Math.hypot(dx, dz);
+    if(!adWant && dx > 0 && d < 1.6){ adWant = 1; tone(220, 0, .25, { type: 'sine', vol: .03, f2: 330 }); hiss(0, .5, { vol: .02, freq: 2000, q: 2 }); if(!load('armouryFound', false)){ keep('armouryFound', true); say('There was a door behind the vending machine.', 2600); } }
+    if(adWant && d > 3.5) adWant = 0;
+    const was = adOpen; adOpen += (adWant - adOpen) * Math.min(1, dt * 3); if(Math.abs(adOpen - adWant) < .002) adOpen = adWant;
+    if(adOpen !== was){ ahinge.rotation.y = -1.75 * adOpen; alight.visible = adOpen > .01; }
+    if(adOpen > .8 && dx > 0 && dx < .6 && Math.abs(dz) < .45) warp(arm.enter, Math.PI / 2, () => { if(!load('armouryIn', false)){ keep('armouryIn', true); setTimeout(() => say('That room can\'t be there. Help yourself.', 3000), 500); } });
+  }
+
   /* ---------- the decks: two turntables and a mixer on a white Kallax full of records, against the middle pillar in the
      breakout area. Played right there (like the water cooler): E (or click) and you're stood at them, looking down;
      every button, platter, fader and knob works with the mouse (or a finger), and there are keys for all of it. Over
@@ -916,7 +966,7 @@ export function makeEggs(E){
     _test: { ring(){ ringT = 0; }, get dj(){ return dj; }, get hit(){ return dbgHit; }, loadTrack, openDecks, openCopier, openPC },
     stop(){ if(inSecurity) leaveSecurity(); if(dj) dj.stopAll(); if(inDecks) E.unfocus && E.unfocus(); if(window.speechSynthesis) speechSynthesis.cancel(); },
     update(dt){
-      updateTube(dt); updateShred(dt); updateDecks(dt); updateSecret(dt);
+      updateTube(dt); updateShred(dt); updateDecks(dt); updateSecret(dt); updateArmoury(dt);
       // the phone
       if(!ringing){ ringT -= dt; if(ringT <= 0){ ringing = 14; ringBeat = 0; ringT = 120 + Math.random() * 150; } }
       else { ringing = Math.max(0, ringing - dt); ringBeat -= dt; if(ringBeat <= 0){ ringBeat = 3; ringSound(); } handset.rotation.z = Math.sin(performance.now() / 22) * .06 * ((ringBeat > 2.0) ? 1 : 0); handset.position.y = .075 + (ringBeat > 2.0 ? Math.abs(Math.sin(performance.now() / 30)) * .006 : 0); if(!ringing) handset.rotation.z = 0; }

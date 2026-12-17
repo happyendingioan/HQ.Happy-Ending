@@ -189,6 +189,17 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   The sledgehammer goes through the plasterboard wall between reception and the office, by the vending machine
   (office.js: breakWall; a block at a time; a grenade does it too). Knock out enough and you can walk (or crouch)
   through. The leaf blower (hold the button) blows paper, cups and light things away, and fans a fire.
+  The armoury: shove the vending machine out of the way (or smash it) and there's a door behind it, the same wallpaper
+  as the wall. Walk up to it and it swings open on white light; through it is a long white room with glowing display
+  walls, round ceiling lights and a glossy black floor: far bigger than the gap behind that wall could hold (office.js:
+  armoury, in the dead space behind reception; eggs.js does the door and the jump in and out). Every gun on the walls
+  works: click one to take it, Q to hang it back up (outside the armoury, Q puts it down). Pistol, big revolver, golden
+  pistol, machine gun, little machine gun, minigun (spins up), pump shotgun, long rifle, flamethrower, alien laser and
+  the disintegrator (hold the button: a beam that cuts, burns and knocks holes in things), ray gun and zapper (bolts
+  that scorch and set things smouldering), rocket launcher and triple rocket launcher, and on the pedestal at the end
+  the Pipsqueak: tiny, and it throws you across the room. All shooter-style (the mouse steering, the dot in the
+  middle). Out through the door at the end of the room ("BACK TO WORK") and you're back by the vending machine.
+  Knock out the plaster wall round the door and the trick's broken: the door's gone.
   It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB). Each
   thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office to
   wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk and the filing
