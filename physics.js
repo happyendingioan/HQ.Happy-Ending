@@ -253,13 +253,16 @@ export function makePhysics(ctx){
   }
 
   /* ---------- lifting a thing out of the merged furniture: its own model, moved by its body ---------- */
+  // (only the changed bit goes up to the graphics card, once a frame, however many things came out that frame)
+  const dirtyAttrs = new Set();
   function hideRanges(ranges){
     for(const r of ranges){
       const a = r.mesh.geometry.attributes.position, arr = a.array, s = r.start * 3, e = (r.start + r.count) * 3;
       arr.fill(0, s, e); for(let i = s + 1; i < e; i += 3) arr[i] = -50; // (squashed to a point out of sight)
-      a.needsUpdate = true;
+      a.addUpdateRange(s, e - s); dirtyAttrs.add(a);
     }
   }
+  function flushRanges(){ for(const a of dirtyAttrs) a.needsUpdate = true; dirtyAttrs.clear(); }
   function detach(it){
     it.wokeAt = it.wokeAt || performance.now();
     if(it.out) return;
@@ -499,7 +502,7 @@ export function makePhysics(ctx){
   function startSwing(){
     if(!held || !held.bat) return;
     if(swing){ if(swing.t > SWING * .45) swingQueued = true; return; } // (click again mid-swing: another straight after)
-    swing = { t: 0, hit: new Set(), wall: false }; noise(.18, 600, 2400, .18, 1.5); start(true).catch(() => {});
+    swing = { t: 0, hit: new Set(), wall: false }; booksThisSwing = 0; noise(.18, 600, 2400, .18, 1.5); start(true).catch(() => {});
   }
   const _tip = V();
   function updateBat(dt){
@@ -558,10 +561,12 @@ export function makePhysics(ctx){
     if(dv > 3) breakIt(it, dv);
     if(dv > 1.5) smashGlass(it);
   }
+  let lastBang = 0;
   function bang(it, force){ // something hit something hard: a sound for it, and maybe it breaks
     const m = it.p.mass, n = it.p.m, loud = Math.min(1, Math.log10(1 + force / (m * 40)) * .7);
     if(loud < .05) return;
     if(!it.wokeAt || performance.now() - it.wokeAt < 800) return; // (just woken: settling in, not a crash)
+    const now = performance.now(); if(now - lastBang < (it.piece ? 90 : 30)) return; lastBang = now; // (a pile of things landing at once: a few sounds, not hundreds)
     const soft = /^(couch|armchair|beanbag|paper|books|book)/.test(n), metal = /^(computer_tower|horizontal|desk1|file_cabinet|vending|bucket)/.test(n);
     noise(soft ? .12 : .08, soft ? 300 : metal ? 1300 : 2400, soft ? 120 : 500, loud * (soft ? .12 : .3), soft ? .8 : 2);
     if(metal && loud > .3) blip(180 + 300 / m, 120, .12, loud * .08);
@@ -761,7 +766,6 @@ export function makePhysics(ctx){
 
   /* ---------- the books on the long shelves (office.js): knock them off one at a time ---------- */
   let shelfBooks = null, bookCells = null;
-  const bookMats = new Map();
   function indexBooks(){
     office.root.traverse(o => { if(o.userData.books && !shelfBooks){ shelfBooks = o; } });
     if(!shelfBooks) return;
@@ -776,27 +780,49 @@ export function makePhysics(ctx){
       for(const i of cell){
         const b = list[i]; if(b.off) continue;
         if(Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z) > r + Math.max(b.w, b.h) * .4) continue;
-        b.off = true; bookOff(b, vel);
+        if(booksThisSwing >= (touch ? 10 : 24)) return; // (a swing takes off a handful, not the whole shelf at once)
+        if(!bookOff(b, vel)) return; booksThisSwing++;
       }
     }
   }
+  // the books that have come off: all drawn at once (one instanced mesh), each a little box with its own body
+  const BOOK_CAP = touch ? 90 : 260;
+  let bookInst = null; const looseBooks = []; let bookSound = 0, booksThisSwing = 0;
   function bookOff(b, vel){
+    if(looseBooks.length >= BOOK_CAP) return false; // (enough on the floor: the rest stay put)
+    if(!bookInst){
+      bookInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .85 }), BOOK_CAP);
+      bookInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bookInst.count = 0; bookInst.frustumCulled = false; office.root.add(bookInst);
+    }
+    b.off = true;
     hideRanges([{ mesh: shelfBooks, start: b.start, count: b.count }]);
-    if(!bookMats.has(b.hex)) bookMats.set(b.hex, new THREE.MeshStandardMaterial({ color: b.hex, roughness: .85 }));
-    const g = new THREE.Group(), mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), bookMats.get(b.hex)); mesh.castShadow = true; g.add(mesh);
+    const g = new THREE.Object3D(); // (just where it is: the instanced mesh draws it)
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, b.ry, b.rz)); g.position.set(b.x, b.y, b.z); g.quaternion.copy(q); office.root.add(g);
+    const slot = bookInst.count++; bookInst.setColorAt(slot, new THREE.Color(b.hex)); bookInst.instanceColor.needsUpdate = true;
     const mass = Math.max(.15, Math.min(3, b.w * b.h * b.d * 650));
-    const p = { m: 'book', name: 'the book', mass, box: new THREE.Box3(V(-b.w / 2, -b.h / 2, -b.d / 2), V(b.w / 2, b.h / 2, b.d / 2)), holder: g, ranges: [], noBreak: true };
-    const it = { p, out: true, loose: true, seats: [], home: { pos: g.position.clone(), q }, hp: 1, piece: true };
-    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(b.x, b.y, b.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setCcdEnabled(true).setAngularDamping(.3));
+    const p = { m: 'book', name: 'the book', mass, box: new THREE.Box3(V(-b.w / 2, -b.h / 2, -b.d / 2), V(b.w / 2, b.h / 2, b.d / 2)), holder: g, ranges: [], noBreak: true, book: { slot, size: V(b.w, b.h, b.d) } };
+    const it = { p, out: true, loose: true, seats: [], home: { pos: g.position.clone(), q }, hp: 1, piece: true, dirty: true };
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(b.x, b.y, b.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }).setAngularDamping(.3).setLinearDamping(.1));
     const k = .35 + Math.random() * .5;
     body.setLinvel({ x: vel.x * k + (Math.random() - .5), y: Math.abs(vel.y) * k + Math.random() * 1.5, z: vel.z * k + (Math.random() - .5) }, true);
     body.setAngvel({ x: (Math.random() - .5) * 10, y: (Math.random() - .5) * 10, z: (Math.random() - .5) * 10 }, true);
-    const col = world.createCollider(R.ColliderDesc.cuboid(b.w / 2 * .9, b.h / 2 * .9, b.d / 2 * .9).setMass(mass).setFriction(.7).setRestitution(.1).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(15, mass * 40)), body);
+    const col = world.createCollider(R.ColliderDesc.cuboid(b.w / 2 * .9, b.h / 2 * .9, b.d / 2 * .9).setMass(mass).setFriction(.8).setRestitution(.05).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(15, mass * 60)), body);
     byHandle.set(col.handle, it); it.body = body; it.cols = [col]; it.r = Math.hypot(b.w, b.h, b.d) / 2; it.mat = new THREE.Matrix4(); it.inv = new THREE.Matrix4();
-    items.push(it); pieces.push(it);
-    while(pieces.length > MAX_PIECES) gone(pieces.shift(), true);
-    noise(.06, 1200, 600, .1, 2);
+    items.push(it); looseBooks.push(it);
+    const now = performance.now(); if(now - bookSound > 70){ bookSound = now; noise(.08, 1200, 600, .12, 2); } // (one flutter for a few at once)
+    return true;
+  }
+  const _bm = new THREE.Matrix4();
+  function drawBooks(){ // the instanced books follow their bodies (only the ones that are moving)
+    if(!bookInst) return;
+    let any = false;
+    for(const it of looseBooks){
+      const asleep = !it.body || it.body.isSleeping(), bk = it.p.book;
+      if(asleep && bk.settled) continue;
+      const g = it.p.holder; bookInst.setMatrixAt(bk.slot, _bm.compose(g.position, g.quaternion, bk.size)); any = true;
+      bk.settled = asleep; // (one last time once it's come to rest, then it's left alone)
+    }
+    if(any) bookInst.instanceMatrix.needsUpdate = true;
   }
 
   function updateBits(dt){
@@ -812,7 +838,7 @@ export function makePhysics(ctx){
       const v = it.body.linvel(), sp = Math.hypot(v.x, v.y, v.z); if(sp < 1.5) continue;
       const c = centre(it), vel = V(v.x, v.y, v.z);
       if(g && g.knockNear) g.knockNear(c, it.r * .8 + .1, vel, it.thrownFrom || null);
-      if(sp > 2.5) knockBooks(c, it.r * .7, vel);
+      if(sp > 2.5 && !it.piece){ booksThisSwing = 0; knockBooks(c, it.r * .7, vel); } // (thrown things: yes; books and bits: no, or the whole shelf comes down in a chain)
     }
   }
 
@@ -860,7 +886,7 @@ export function makePhysics(ctx){
     }
     // anything that's woken up (knocked, landed on) comes out of the merged furniture
     for(const it of items) if(!it.out && it.body && !it.body.isSleeping()) detach(it);
-    follow(); sweepFast(); updateBits(dt);
+    follow(); sweepFast(); updateBits(dt); drawBooks(); flushRanges();
   }
 
   // a click (or tap) at something you're not holding: pick it up, or if it's too heavy, shove it
