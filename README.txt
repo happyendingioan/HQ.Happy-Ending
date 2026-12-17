@@ -175,10 +175,13 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   The damage bill (top left) adds up what you've broken, and remembers your worst day.
   Hidden things: give a sofa a couple of whacks and a lighter falls out of it; smash the vending machine (or its window) and a
   sledgehammer falls out; the tall filing cabinet has a leaf blower in it.
+  Flames are drawn by a little shader (physics.js: FIRE_FS): rising, flickering tongues, white-hot to dark red, with
+  sparks and a glow on the floor. Throw the flamethrower on a fire and it hisses for a second, then the tank goes up:
+  a huge blast that sets everything round it alight.
   Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
   slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
-  (a proper blaze: four or more things alight) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
-  slippery for a minute). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
+  (only once it's out of control: most of the office alight) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
+  slippery for a minute; a real inferno is too much for them till it's burnt itself down). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
   A grenade can set loose paper and plants alight, not much else.
   Electricity: throw a drink over a computer and it sparks and smokes; three and it catches fire, and the power may
   trip. Smashing five monitors trips it too. Power off: the lights go out, the computers and the vending machine stop.
@@ -186,9 +189,10 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   fuse box and the power's gone until you come back.
   The water cooler: smash it and the water spreads across the floor. It's slippery (you slide).
   The ceiling: shoot it with the blunderbuss and the tiles come down and the lights pop.
-  The sledgehammer goes through the plasterboard wall between reception and the office, just past the vending machine
-  (office.js: breakWall; a block at a time; a grenade does it too). Knock out enough and you can walk (or crouch)
-  through. The leaf blower (hold the button) blows paper, cups and light things away, and fans a fire.
+  The sledgehammer goes through the two big pillars in the office (the one in the middle, and the one off the back wall
+  by the breakout area): plasterboard right through, in blocks (office.js: breakable). Grenades and rockets too. Knock
+  out enough and you can walk (or crouch) through. The wall by the vending machine (the stationery cupboard's) and the
+  pillar with the security room in it can't be broken. The leaf blower (hold the button) blows paper, cups and light things away, and fans a fire.
   The armoury: shove the vending machine out of the way (walk into its side and it scoots along the wall, or click it
   fast, or smash it) and there's a door behind it, the same wallpaper as the wall, marked STATIONERY CUPBOARD. Once the
   machine's well clear, walk up to it and it swings open on white light; through it is a long white room with glowing display
@@ -200,7 +204,6 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   that scorch and set things smouldering), rocket launcher and triple rocket launcher, and on the pedestal at the end
   the Pipsqueak: tiny, and it throws you across the room. All shooter-style (the mouse steering, the dot in the
   middle). Out through the door at the end of the room ("BACK TO WORK") and you're back by the vending machine.
-  The wall the door's in is solid: only the stretch of plaster nearer the front door can be knocked through.
   It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB). Each
   thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office to
   wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk and the filing

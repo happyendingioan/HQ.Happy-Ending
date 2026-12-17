@@ -886,7 +886,7 @@ export function makePhysics(ctx){
     const near = Math.hypot(player.x - at.x, player.z - at.z);
     shake(.3 * Math.max(.2, 1 - near / 12), .7); flashScreen(Math.max(0, 1 - near / 10));
     noise(1.6, 420, 35, .9, .6); blip(70, 28, .7, .4); setTimeout(() => noise(1.1, 2600, 300, .3, 1), 90); setTimeout(() => noise(.6, 5000, 2500, .12, 2), 300);
-    fireball(at, 1.6, .35); puff(at, 12, .5, 3); sparks(at, 40); scorch(at); smokeLevel += .25;
+    fireball(at, 1.6 * Math.sqrt(k), .35); puff(at, 12, .5 * Math.sqrt(k), 3); sparks(at, 40); scorch(at, k > 1.5 ? 3.5 : undefined);
     // everything nearby: blown away from it (the nearer, the harder; the lighter, the faster), hurt, its glass gone
     for(const it of items.slice()){
       if(!it.body || it.gone) continue;
@@ -909,7 +909,7 @@ export function makePhysics(ctx){
     for(const m of dentables()){ const box = new THREE.Box3().setFromObject(m), p = box.clampPoint(at, V()), d = p.distanceTo(at); if(d < 2.5) dent(m, p, p.clone().sub(at).normalize(), 2.2 * (1 - d / 2.5), .35); }
     // it sets things alight, knocks holes in the plaster wall, the cooler and the fuse box, and brings bits of the ceiling down
     for(const it of items){ if(!it.body || it.gone || it.fire) continue; const d = centre(it).distanceTo(at); if(d < 1.2 && flamOf(it.p) >= 1.5 && Math.random() < .3){ it.heat = 1; ignite(it); } } // (a grenade's a bang, not a fire: only loose paper and the like catch) }
-    if(office.breakWall) for(const pn of office.breakWall.panels){ if(pn.gone) continue; const d = Math.hypot(pn.x - at.x, pn.y - at.y, pn.z - at.z); if(d < 2.4) hitPanel(pn, d < 1.3 ? 9 : 1.5, V(pn.x - at.x, 0, pn.z - at.z).normalize()); }
+    for(const W of office.breakWalls || []) for(const pn of W.panels){ if(pn.gone) continue; const d = Math.hypot(pn.x - at.x, pn.y - at.y, pn.z - at.z); if(d < 2.4) hitPanel(pn, d < 1.3 ? 9 : 1.5, V(pn.x - at.x, 0, pn.z - at.z).normalize()); }
     hitFixtures(at, 2.5, 3);
     const ceil = office.wallH || 2.7;
     if(ceil - at.y < 3.2){ for(let i = 0; i < 4; i++) dropTile(V(at.x + (Math.random() - .5) * 2.4, ceil, at.z + (Math.random() - .5) * 2.4)); office.fixtures.forEach(([x, z], i) => { if(Math.hypot(x - at.x, z - at.z) < 2.2) popLight(i); }); }
@@ -927,6 +927,46 @@ export function makePhysics(ctx){
     drop(22, 104, 'rgba(200,40,10,.55)', 6); drop(17, 84, 'rgba(255,120,20,.85)', 4); drop(11, 56, 'rgba(255,200,60,1)', 3); drop(6, 30, 'rgba(255,250,220,1)', 2);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
+  // real-looking flames: a quad that always faces you but stays upright, drawn by a little shader: turbulent noise rising
+  // through it, pinched to a flame's shape, coloured white-hot at the root through yellow and orange to dark red at the tips
+  const fireTime = { value: 0 };
+  const FIRE_VS = `
+    uniform float uSeed; varying vec2 vUv;
+    void main(){
+      vUv = uv;
+      vec3 c = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+      float sx = length(modelMatrix[0].xyz), sy = length(modelMatrix[1].xyz);
+      vec3 right = normalize(vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]));
+      vec3 w = c + right * position.x * sx + vec3(0.0, 1.0, 0.0) * position.y * sy;
+      gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+    }`;
+  const FIRE_FS = `
+    uniform float uTime, uSeed, uOpacity; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+    float fbm(vec2 p){ float v = 0.0, a = 0.5; for(int i = 0; i < 4; i++){ v += a * n(p); p *= 2.03; a *= 0.5; } return v; }
+    void main(){
+      vec2 uv = vUv; float t = uTime * (1.0 + fract(uSeed * 3.7) * 0.4);
+      float big = fbm(vec2(uv.x * 3.0 + uSeed * 9.0, uv.y * 2.2 - t * 2.4));
+      float fine = fbm(vec2(uv.x * 7.0 - uSeed * 5.0, uv.y * 5.0 - t * 4.2));
+      float x = uv.x - 0.5 + (big - 0.5) * 0.6 * uv.y + sin(t * 3.0 + uSeed * 6.0 + uv.y * 5.0) * 0.05 * uv.y;
+      float width = 0.46 * pow(1.0 - uv.y, 0.7) + 0.01;
+      float body = 1.0 - smoothstep(width * 0.15, width, abs(x));
+      float f = body * ((1.0 - uv.y) * 1.15 + fine * 0.6 - 0.35) * smoothstep(0.0, 0.14, uv.y);
+      f -= (1.0 - fine) * 0.35 * uv.y; // (it tears into tongues towards the top)
+      f = clamp(f * 1.5, 0.0, 1.0);
+      vec3 c = mix(vec3(0.35, 0.03, 0.0), vec3(0.95, 0.28, 0.02), smoothstep(0.05, 0.35, f));
+      c = mix(c, vec3(1.0, 0.55, 0.08), smoothstep(0.35, 0.65, f));
+      c = mix(c, vec3(1.0, 0.82, 0.4), smoothstep(0.7, 0.95, f) * (1.0 - uv.y));
+      float a = smoothstep(0.04, 0.55, f) * uOpacity;
+      gl_FragColor = vec4(c * 0.9, a * 0.9);
+    }`;
+  const fireGeo = new THREE.PlaneGeometry(1, 1, 1, 1).translate(0, .5, 0);
+  const fireMat0 = new THREE.ShaderMaterial({ vertexShader: FIRE_VS, fragmentShader: FIRE_FS, uniforms: { uTime: fireTime, uSeed: { value: 0 }, uOpacity: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+  const fireMesh = () => { const m = fireMat0.clone(); m.uniforms.uTime = fireTime; m.uniforms.uSeed = { value: Math.random() * 10 }; m.uniforms.uOpacity = { value: 0 }; const q = new THREE.Mesh(fireGeo, m); q.frustumCulled = false; q.renderOrder = 3; return q; };
+  // (and the glow it throws on the floor around it)
+  const glowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   function fireball(at, size, life){ const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#ffb347', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); m.position.copy(at); m.scale.setScalar(size * .3); fx.add(m); fxL.push({ m, t: 0, life, kind: 'fire', size: size * 2 }); }
   function puff(at, n, size, life){
     for(let i = 0; i < n; i++){
@@ -949,6 +989,7 @@ export function makePhysics(ctx){
   const flashEl = document.createElement('div'); flashEl.id = 'hallFlash'; hallEl.append(flashEl);
   function flashScreen(k){ if(k <= 0) return; flashEl.style.transition = 'none'; flashEl.style.opacity = String(Math.min(.85, k)); requestAnimationFrame(() => { flashEl.style.transition = 'opacity .6s'; flashEl.style.opacity = '0'; }); }
   function updateFx(dt){
+    fireTime.value += dt;
     for(let i = fxL.length - 1; i >= 0; i--){
       const o = fxL[i]; o.t += dt; const k = o.t / o.life;
       if(k >= 1){ fx.remove(o.m); o.m.material.dispose(); fxL.splice(i, 1); continue; }
@@ -1379,21 +1420,19 @@ export function makePhysics(ctx){
     [/^(computer|horizontal|printer|desk_phone|desklamp)/, .55], [/^(file_cabinet|vending)/, .12], [/^(mug|glass|pen)/, .05]];
   const flamOf = p => p.flam != null ? p.flam : (p.flam = (FLAM.find(([r]) => r.test(p.m)) || [0, .5])[1]);
   const burning = new Set();
-  const MAX_FIRES = touch ? 6 : 14;
+  const MAX_FIRES = touch ? 10 : 32; // (enough to burn the whole office down)
   let smokeLevel = 0;
   function ignite(it){
     if(it.fire || it.gone || !it.body || burning.size >= MAX_FIRES || flamOf(it.p) < .1) return false;
     detach(it); burning.add(it);
-    const size = it.p.box.getSize(V()), n = Math.max(2, Math.min(6, Math.round(size.length() * 3)));
+    const size = it.p.box.getSize(V()), many = burning.size > (touch ? 4 : 12), n = Math.max(many ? 1 : 2, Math.min(many ? 3 : 6, Math.round(size.length() * (many ? 2 : 3)))); // (lots alight: fewer flames each, so it keeps running)
     it.fire = { t: 0, life: Math.min(70, 12 + it.p.mass * .9) / Math.max(.4, flamOf(it.p)), flames: [], puff: 0, douse: 0, spread: 0 };
-    for(let i = 0; i < n; i++){ // (each spot has three tongues of flame, licking up one after another)
-      const at = V(it.p.box.min.x + (.15 + Math.random() * .7) * size.x, it.p.box.min.y + size.y * (.55 + Math.random() * .45), it.p.box.min.z + (.15 + Math.random() * .7) * size.z), s = .16 + Math.random() * .12 + size.length() * .07, rate = .9 + Math.random() * .5, ph = Math.random();
-      for(let j = 0; j < 3; j++){
-        const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: '#fff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-        m.center.set(.5, .08); m.userData.flame = true; fx.add(m);
-        it.fire.flames.push({ m, at, s: s * (j ? .75 : 1), rate, ph: ph + j / 3, sway: Math.random() * 6 });
-      }
+    for(let i = 0; i < n; i++){ // (a few flames over it, each its own living shape)
+      const at = V(it.p.box.min.x + (.15 + Math.random() * .7) * size.x, it.p.box.min.y + size.y * (.5 + Math.random() * .4), it.p.box.min.z + (.15 + Math.random() * .7) * size.z), s = .3 + Math.random() * .15 + size.length() * .14;
+      const m = fireMesh(); m.userData.flame = true; fx.add(m);
+      it.fire.flames.push({ m, at, s, w: .55 + Math.random() * .2, ph: Math.random() * 6 });
     }
+    { const g = new THREE.Mesh(glowGeo, new THREE.MeshBasicMaterial({ map: softTex, color: '#ff7a24', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); g.userData.flame = true; fx.add(g); it.fire.glow = g; it.fire.ember = 0; }
     // (its own copies of its materials, to blacken as it burns)
     it.char = []; it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && o.material && o.material.color){ o.material = o.material.clone(); it.char.push({ m: o.material, c: o.material.color.clone() }); } });
     noise(.5, 800, 2000, .2, .8);
@@ -1402,6 +1441,7 @@ export function makePhysics(ctx){
   function putOut(it, quiet){
     if(!it.fire) return;
     for(const f of it.fire.flames){ fx.remove(f.m); f.m.material.dispose(); }
+    if(it.fire.glow){ fx.remove(it.fire.glow); it.fire.glow.material.dispose(); }
     it.fire = null; it.heat = 0; burning.delete(it);
     if(!quiet){ puff(centre(it), 4, .3, 2.5); noise(.6, 3000, 800, .12, 1); }
   }
@@ -1417,12 +1457,15 @@ export function makePhysics(ctx){
       it.p.holder.updateWorldMatrix(true, false);
       const grow = Math.min(1, F.t / 3) * Math.max(0, 1 - Math.max(0, k - .85) * 6);
       for(const f of F.flames){
-        const cy = (now * f.rate + f.ph) % 1; // (0: just licked up from the bottom; 1: gone at the top)
-        f.m.position.copy(f.at).applyMatrix4(it.p.holder.matrixWorld);
-        f.m.position.y += cy * f.s * 1.1 * grow; f.m.position.x += Math.sin(now * 5 + f.sway) * .03 * cy; f.m.position.z += Math.cos(now * 4 + f.sway) * .03 * cy;
-        const sz = f.s * grow * (1 - cy * .55) * (.9 + Math.random() * .2);
-        f.m.scale.set(sz * .8, sz * 1.35, 1); f.m.material.opacity = Math.min(1, Math.sin(Math.PI * Math.min(1, cy * 1.15)) * 1.6) * .85;
+        f.m.position.copy(f.at).applyMatrix4(it.p.holder.matrixWorld); f.m.position.y -= f.s * .12 * grow;
+        const sz = f.s * grow * (1 + Math.sin(now * 2.3 + f.ph) * .08); // (it breathes)
+        f.m.scale.set(sz * f.w, sz * 1.5, 1); f.m.material.uniforms.uOpacity.value = Math.min(1, grow * 1.3) * (sprinkling ? .7 : 1);
       }
+      if(F.glow){ const c = centre(it), r = (it.r * 2 + .6) * grow; F.glow.position.set(c.x, .012, c.z); F.glow.scale.set(r, 1, r); F.glow.material.opacity = (.16 + Math.random() * .06) * grow; }
+      F.ember -= dt; if(F.ember <= 0 && fxL.length < 150){ F.ember = .12 + Math.random() * .25; // (sparks riding up out of it)
+        const c = centre(it), m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#ffb14a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        m.position.set(c.x + (Math.random() - .5) * it.r, c.y + it.r * .5, c.z + (Math.random() - .5) * it.r); fx.add(m);
+        fxL.push({ m, t: 0, life: 1 + Math.random(), kind: 'foam', size: .035, noGrav: true, v: V((Math.random() - .5) * .5, 1.2 + Math.random() * 1.3, (Math.random() - .5) * .5) }); }
       for(const c of it.char) c.m.color.copy(c.c).lerp(CHAR, Math.min(1, k * 1.4));
       F.puff -= dt; if(F.puff <= 0){ F.puff = .3; const c = centre(it); c.y += it.r * .6; puffDark(c); if(Math.random() < .5) noise(.06, 1500 + Math.random() * 2500, 800, .05, 3); }
       F.spread -= dt;
@@ -1433,12 +1476,12 @@ export function makePhysics(ctx){
         const near = Math.hypot(c.x - player.x, c.z - player.z); if(near < 1.1 && Math.random() < .4) say(pickHot(), 1200);
       }
       hurt(it, it.hpMax / F.life * dt * .9, null, true);
-      if(sprinkling){ F.douse += dt; if(F.douse > 3 + Math.random() * 6) putOut(it); continue; }
+      if(sprinkling){ F.douse += dt * (burning.size > MAX_FIRES * .4 ? .04 : .6); if(F.douse > 3 + Math.random() * 6){ putOut(it); continue; } } // (an inferno's too much for them: they only win once it's burnt itself down)
       if(F.t >= F.life){ crumble(it); }
     }
     for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
     // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
-    smokeLevel = Math.max(0, smokeLevel + dt * (Math.max(0, burning.size - 3) * .03 - .01)); // (a thing or two burning: no alarm. A proper blaze: the sprinklers)
+    smokeLevel = Math.max(0, smokeLevel + dt * (Math.max(0, burning.size - MAX_FIRES * .7) * .03 - .01)); // (no alarm till it's out of control: most of the office alight)
     if(smokeLevel > 1 && !sprinkling) startSprinklers();
   }
   const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];
@@ -1610,12 +1653,12 @@ export function makePhysics(ctx){
     puff(V(cx, y - .1, cz), 3, .3, 2); noise(.2, 800, 300, .15, 1); bill(45);
   }
 
-  /* ---------- the plasterboard wall (office.js: breakWall): the sledgehammer goes through it; so does a grenade ---------- */
+  /* ---------- the plasterboard pillars (office.js: breakable): the sledgehammer goes through them; so does a grenade, a rocket ---------- */
   const panelBy = new Map(); let wallBody = null;
   function setupWall(){
-    const W = office.breakWall; if(!W) return;
+    const Ws = office.breakWalls || []; if(!Ws.length) return;
     wallBody = world.createRigidBody(R.RigidBodyDesc.fixed());
-    for(const pn of W.panels){ pn.panel = true; const c = world.createCollider(R.ColliderDesc.cuboid(pn.w / 2, pn.h / 2, pn.d / 2).setTranslation(pn.x, pn.y, pn.z).setFriction(.8), wallBody); pn.col = c; panelBy.set(c.handle, pn); }
+    for(const W of Ws) for(const pn of W.panels){ pn.panel = true; const c = world.createCollider(R.ColliderDesc.cuboid(pn.w / 2, pn.h / 2, pn.d / 2).setTranslation(pn.x, pn.y, pn.z).setFriction(.8), wallBody); pn.col = c; panelBy.set(c.handle, pn); }
   }
   function hitPanel(pn, k, dir){
     if(!pn || pn.gone) return;
@@ -1624,7 +1667,7 @@ export function makePhysics(ctx){
   }
   const plaster = () => office.wallMat;
   function breakPanel(pn, dir){
-    const W = office.breakWall; pn.gone = true;
+    const W = pn.wall; pn.gone = true;
     W.mesh.setMatrixAt(pn.i, new THREE.Matrix4().makeScale(0, 0, 0)); W.mesh.instanceMatrix.needsUpdate = true;
     world.removeCollider(pn.col, true); panelBy.delete(pn.col.handle);
     for(let i = 0; i < 3; i++){ // (lumps of it)
@@ -1641,7 +1684,7 @@ export function makePhysics(ctx){
     }
     while(pieces.length > MAX_PIECES) gone(pieces.shift(), true);
     puff(V(pn.x, pn.y, pn.z), 6, .5, 2.5); noise(.6, 1200, 200, .45, .8); blip(90, 40, .3, .2);
-    W.open(pn.c); bill(300);
+    W.open(pn); bill(300);
   }
 
   /* ---------- the tools you hold down: the lighter, the extinguisher, the leaf blower ---------- */
@@ -1822,7 +1865,6 @@ export function makePhysics(ctx){
       if(o.p.mass < 3 && d < 3){ detach(o); o.body.applyImpulse({ x: aim.x * dt * o.p.mass * 3, y: dt * o.p.mass * 2, z: aim.z * dt * o.p.mass * 3 }, true); }
     }
     if(Math.random() < dt * 3){ const h = world.castRayAndGetNormal(new R.Ray(eye, aim), t.range, true, undefined, undefined, undefined, playerBody); if(h && h.normal.y > .8){ const at = eye.clone().addScaledVector(aim, h.timeOfImpact ?? h.toi); scorch(V(at.x, 0, at.z), .3); } }
-    if(Math.random() < dt * 1.5) smokeLevel += .02;
   }
   function updateGuns(dt){
     const t = tool();
@@ -1860,6 +1902,27 @@ export function makePhysics(ctx){
   function updateRacks(){ for(const r of racks){ const ly = lying[r.kind]; r.g.visible = !(held && held.tool === r.kind) && !(ly && !ly.parked); } }
   setupRacks();
 
+  /* ---------- the flamethrower's tank: throw it on a fire and, after a second of hissing, it goes up. Everything around it with it ---------- */
+  function updateTank(dt){
+    const ly = lying.flamer; if(!ly || ly.parked || !ly.body) return;
+    const t = ly.body.translation(), at = V(t.x, t.y, t.z);
+    if(ly.fuse == null){
+      for(const it of burning){ if(it.gone || !it.body) continue; if(centre(it).distanceTo(at) < it.r + 1){ ly.fuse = 1.3; ly.hiss = 0; say('It\'s hissing...', 1200); break; } }
+      return;
+    }
+    ly.fuse -= dt; ly.hiss -= dt;
+    if(ly.hiss <= 0){ ly.hiss = .08; noise(.12, 5000, 3000, .1 + (1.3 - ly.fuse) * .12, 3); sparks(at, 2); if(Math.random() < .5) fireball(at, .25, .1); }
+    if(ly.fuse > 0) return;
+    ly.fuse = null; park(ly);
+    explode(at.clone().setY(Math.max(.5, at.y)), 2.1); flashScreen(1); shake(.6, 1.2);
+    setTimeout(() => { noise(2.5, 300, 30, .8, .5); blip(45, 20, 1.2, .5); }, 120);
+    for(let i = 0; i < 6; i++) setTimeout(() => fireball(at.clone().add(V((Math.random() - .5) * 4, Math.random() * 1.5, (Math.random() - .5) * 4)), 1.4, .5), i * 70);
+    // (and everything that'll burn, in the room around it, catches)
+    const R0 = 9;
+    for(const it of items.slice().sort((a, b) => centre(a).distanceTo(at) - centre(b).distanceTo(at))){ if(!it.body || it.gone || it.fire) continue; if(centre(it).distanceTo(at) < R0 && flamOf(it.p) > .2) ignite(it); }
+    bill(2500); say('That was a full tank.', 2200);
+  }
+
   /* ---------- each frame ---------- */
   let acc = 0;
   const walkVel = V(); let lastP = null;
@@ -1871,7 +1934,7 @@ export function makePhysics(ctx){
     if(!live) return;
     updateFire(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
     for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)
-    updateGrenades(dt);
+    updateGrenades(dt); updateTank(dt);
     moveHeld(dt);
     pushAround();
     acc += Math.min(dt, .1);
