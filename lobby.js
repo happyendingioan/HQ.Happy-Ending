@@ -339,7 +339,7 @@ export function makeLobby(ctx){
   /* ---------- sitting down: the sofa and the armchairs round the coffee table ---------- */
   let seat = -1;
   { const hit = new THREE.MeshBasicMaterial({ visible: false }); // something to click on each seat
-    office.SEATS.forEach((st, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.75, .5, .75), hit); m.position.set(st.x, .45, st.z); m.userData.lobby = 'seat:' + i; office.root.add(m); pickables.push(m); }); }
+    office.SEATS.forEach((st, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(.75, .5, .75), hit); m.position.set(st.x, .45, st.z); m.userData.lobby = 'seat:' + i; m.userData.noPhys = true; st.pick = m; office.root.add(m); pickables.push(m); }); } // (st.pick: physics.js moves it with the chair)
   office.ready.then(() => { const wb = office.whiteboard(); if(wb){ wb.userData.lobby = 'board'; pickables.push(wb); } });
 
   /* ---------- the fax machine: fax us your ideas. Your message goes into a new email in your own email app (like the
@@ -419,11 +419,11 @@ export function makeLobby(ctx){
   }
   function nearSeat(){
     let best = -1, bd = 1.5;
-    office.SEATS.forEach((s, i) => { const d = Math.hypot(s.x - player.x, s.z - player.z); if(d < bd){ bd = d; best = i; } });
+    office.SEATS.forEach((s, i) => { if(s.off) return; const d = Math.hypot(s.x - player.x, s.z - player.z); if(d < bd){ bd = d; best = i; } }); // (off: knocked over, or someone's holding it)
     return best;
   }
   function sit(i){
-    const s = office.SEATS[i]; if(!s) return;
+    const s = office.SEATS[i]; if(!s || s.off) return;
     seat = i; player.x = s.x; player.z = s.z; player.heading = s.heading; ctx.lookAhead && ctx.lookAhead();
     say(pickOne(['Comfy.', 'Ahh. A sit down.', 'Very ergonomic.', "Don't mind if I do."]) + (touchFirst ? ' Walk to get up.' : ' Walk (or E) to get up.'), 2800);
   }

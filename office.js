@@ -57,7 +57,25 @@ export function buildOffice(ctx){
   fillRect(GALLERY.x0, GALLERY.z0, RECEPTION.x1, 14.3, 0); fillRect(GALLERY.x0, 14.3, GALLERY.x1, GALLERY.z1, 0);
   rect(KITCHEN, 3); rect(TOILETS, 3);
   fillRect(TUNNEL.x0 - .3, TUNNEL.z0, TUNNEL.x1, TUNNEL.z1, 2);
-  const cell = (x, z) => { const k = cellOf(x, z); return k < 0 ? 1 : grid[k]; };
+  // furniture that can be shoved about (physics.js): counted in a layer of its own, so it can come out and go back in somewhere else
+  const furn = new Uint8Array(NX * NZ);
+  function footCells(x, z, w, d, ry){
+    const c = Math.cos(ry), s = Math.sin(ry), hw = w / 2, hd = d / 2, r = Math.hypot(hw, hd), out = new Set();
+    for(let zz = z - r; zz <= z + r; zz += CELL / 2) for(let xx = x - r; xx <= x + r; xx += CELL / 2){
+      const dx = xx - x, dz = zz - z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if(Math.abs(lx) <= hw && Math.abs(lz) <= hd){ const k = cellOf(xx, zz); if(k >= 0) out.add(k); }
+    }
+    return out;
+  }
+  // where a movable thing stands in the walking grid now (on: false takes it out: picked up, or knocked over)
+  function moveFoot(p, x, z, ry, on = true){
+    const f = p.foot; if(!f) return;
+    if(f.cells) for(const k of f.cells) if(furn[k]) furn[k]--;
+    f.cells = on ? footCells(x, z, f.w, f.d, ry) : null;
+    if(f.cells) for(const k of f.cells) furn[k]++;
+    f.x = x; f.z = z; f.ry = ry; f.on = on;
+  }
+  const cell = (x, z) => { const k = cellOf(x, z); if(k < 0) return 1; const v = grid[k]; return v !== 1 && furn[k] ? 1 : v; };
   const walkable = (x, z, crouched) => { const v = cell(x, z); return v === 0 || (v === 2 && crouched); };
   const lowAt = (x, z) => cell(x, z) === 2;
 
@@ -283,6 +301,12 @@ export function buildOffice(ctx){
     file_cabinet_small: [.5, .62], file_cabinet_large: [1.1, .62], file_cabinet_larger: [1.22, .6], file_cabinet_largest: [1.22, .6], file_cabinet_small_with_shelfs: [.5, .62],
     whiteboard: [1.7, .6],
   };
+  // things with a weight (kilos): you can pick them up and throw them, or shove them about if they're over LIFT (physics.js)
+  const MASS = { computer_monitor: 5, computer_keyboard: 1, computer_mouse: .1, computer_tower: 9, computer_tower_alt: 9, horizontal_desktop: 7,
+    office_chair_black: 12, office_chair_grey_alt: 12, office_chair_fancy: 15, desk1: 40, // (the corner desk's fixed: it's built in)
+    couch_green: 55, couch_large_green: 75, couch_large_pattern: 75, armchair_green: 24, armchair_red: 24, armchair_pattern: 24, beanbag_red: 6, beanbag_blue: 6, beanbag_green: 6 };
+  const massOf = m => MASS[m] ?? (/^pen/.test(m) ? .02 : /^paper_single/.test(m) ? .01 : /^(mug|glass)/.test(m) ? .3 : /^(books|file_binder)/.test(m) ? 1.2
+    : /^desk_phone/.test(m) ? 1 : /desklamp/.test(m) ? 1.5 : /^elastic_ball/.test(m) ? .1 : /^paper_stack/.test(m) ? .8 : null);
   const TOP = .757; // a desk top
   const CLUTTER = ['mug', 'mug_alt', 'mug_alt2', 'mug_alt3', 'glass', 'paper_stack', 'paper_stack_large', 'paper_single_sheet', 'pen', 'pen2', 'pen3', 'pen4', 'books', 'books_alt', 'books_alt2', 'file_binder', 'file_binder_alt', 'file_binder_alt2', 'file_binder_alt3', 'file_binder_alt4', 'elastic_ball', 'desk_phone', 'desk_phone_with_cable', 'square_desklamp', 'square_desklamp_alt', 'circular_desklamp', 'circular_desklamp_alt'];
   const CSCALE = { mug: .8, mug_alt: .8, mug_alt2: .8, mug_alt3: .8, glass: .8, books: .75, books_alt: .75, books_alt2: .75, file_binder: .8, file_binder_alt: .8, file_binder_alt2: .8, file_binder_alt3: .8, file_binder_alt4: .8, desk_phone: .8, desk_phone_with_cable: .8, square_desklamp: .8, square_desklamp_alt: .8, circular_desklamp: .8, circular_desklamp_alt: .8 };
@@ -578,9 +602,11 @@ export function buildOffice(ctx){
   block(2.5, T / 2 + .36, .8, .72); block(-2.2, T / 2 + .24, .36, .36);
   // footprints of the furniture into the walking grid (straight away: the models arrive a moment later)
   for(const p of PLACE){
+    p.mass = p.keep ? null : massOf(p.m);
     if(p.solid === false) continue;
     const f = Array.isArray(p.solid) ? p.solid : A[p.m]; if(!f) continue;
-    block(p.x, p.z, f[0], f[1], p.ry);
+    if(p.mass){ p.foot = { w: f[0], d: f[1] }; moveFoot(p, p.x, p.z, p.ry); }
+    else block(p.x, p.z, f[0], f[1], p.ry);
   }
 
   /* ---------- load the models and lay them out ---------- */
@@ -605,24 +631,36 @@ export function buildOffice(ctx){
       holder.position.set(p.x, p.y || 0, p.wallZ !== undefined ? p.wallZ : p.z); holder.rotation.y = p.ry;
       if(p.m === 'wall_clock'){ holder.position.set(p.x, 2.35, p.wallZ); holder.rotation.set(Math.PI / 2, 0, 0); }
       if(p.keep){ root.add(holder); keepers[p.m] = keepers[p.m] || []; keepers[p.m].push(holder); }
-      else if(p.y > .3 && KNOCK.test(p.m) && p.knock !== false && (!ctx.touch || rnd() < .4)){ root.add(holder); knockables.push({ holder, m: p.m }); } // (phones: fewer, they each cost a draw)
-      else staticGroup.add(holder);
+      else if(p.y > .3 && KNOCK.test(p.m) && p.knock !== false && (!ctx.touch || rnd() < .4)){ root.add(holder); knockables.push({ holder, m: p.m }); p.mass = null; } // (phones: fewer, they each cost a draw)
+      else{
+        if(p.mass){ // something with a weight: remember its shape (its box, in its own frame) and which bit of the merged furniture it is
+          const r = holder.rotation.y, at = holder.position.clone(); holder.position.set(0, 0, 0); holder.rotation.y = 0; holder.updateMatrixWorld(true);
+          p.box = new THREE.Box3().setFromObject(holder); holder.position.copy(at); holder.rotation.y = r;
+          holder.userData.place = p; p.holder = holder; p.ranges = [];
+        }
+        staticGroup.add(holder);
+      }
     }
     // merge the static furniture: one mesh per material
     staticGroup.updateMatrixWorld(true);
     const byMat = new Map();
     staticGroup.traverse(o => {
       if(!o.isMesh) return;
+      let h = o; while(h && !h.userData.place) h = h.parent; // (which movable thing it's part of, if any)
       const g = o.geometry.clone().applyMatrix4(o.matrixWorld), key = o.material.uuid;
-      if(!byMat.has(key)) byMat.set(key, { mat: o.material, list: [] }); byMat.get(key).list.push(g);
+      if(!byMat.has(key)) byMat.set(key, { mat: o.material, list: [], owners: [] }); byMat.get(key).list.push(g); byMat.get(key).owners.push(h ? h.userData.place : null);
     });
     const { mergeGeometries } = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js');
     let calls = 0;
-    for(const { mat, list } of byMat.values()){
+    for(const { mat, list, owners } of byMat.values()){
       const names = Object.keys(list[0].attributes).sort().join();
-      const ok = list.filter(g => Object.keys(g.attributes).sort().join() === names).map(g => { for(const k of Object.keys(g.attributes)) if(!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g.index ? g : g; });
-      const merged = mergeGeometries(ok.map(g => g.index ? g.toNonIndexed() : g), false);
-      if(merged){ const m = new THREE.Mesh(merged, mat); m.matrixAutoUpdate = false; root.add(m); calls++; }
+      const keep = list.map((g, i) => i).filter(i => Object.keys(list[i].attributes).sort().join() === names);
+      const geos = keep.map(i => { const g = list[i]; for(const k of Object.keys(g.attributes)) if(!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; });
+      const merged = mergeGeometries(geos, false);
+      if(!merged) continue;
+      const m = new THREE.Mesh(merged, mat); m.matrixAutoUpdate = false; m.userData.merged = true; root.add(m); calls++;
+      // where each movable thing's triangles are in it (physics.js takes them out when the thing moves)
+      let at = 0; keep.forEach((i, n) => { const c = geos[n].attributes.position.count, p = owners[i]; if(p && p.ranges) p.ranges.push({ mesh: m, start: at, count: c }); at += c; });
     }
     // the whiteboard's writing surface: a canvas we draw the projects on
     const wb = keepers.whiteboard && keepers.whiteboard[0];
@@ -703,6 +741,7 @@ export function buildOffice(ctx){
     fax, copiers, panels, fixtures: FIX, solid: block, wallMat: M.wall, wallH: H, monitors: PLACE.filter(p => p.m === 'computer_monitor'), counter: { x0: -1.45, x1: 1.5, z0: 4.2, top: 1.09 },
     knockables, brochure, glassDoors, whiteboard: () => keepers.whiteboard && keepers.whiteboard[0], fillWhiteboard, littleDoor, glow, galleryGroup, galleryRuns, galleryAmount, inGallery, merge,
     windowAt, sky,
+    movables: () => PLACE.filter(p => p.mass && p.holder), moveFoot,
     stats: () => ({ grid: NX * NZ }),
   };
 }

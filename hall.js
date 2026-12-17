@@ -14,6 +14,7 @@
 import { makeGame as makeHallGame } from './hallgame.js';
 import { buildOffice } from './office.js';
 import { makeLobby } from './lobby.js';
+import { makePhysics } from './physics.js';
 import * as C from './characters.js';
 import { bigText, fontsReady, TITLE_FONT, PIXEL_FONT } from './arcade.js';
 import { makeGame, drawMuddy, TITLE } from './dogrun.js';
@@ -556,10 +557,13 @@ function buildHall(){
     if(mode === 'entering' || cine || activity) return;
     if(hallGame && hallGame.seated){ hallGame.keyE(); return; }
     if(lobby && lobby.seated()){ lobby.stand(); return; }
+    if(phys && phys.holding()){ phys.primary(); return; } // (put it down; or swing the bat)
     if(canConsume()){ hallGame.consume(); return; }
     const n = nearestThing(); if(n === 'door'){ knock(); return; } if(n){ use(n); return; }
     const h = pickCentre(); if(h === 'door'){ knock(); return; } if(h){ use(h); return; }
-    if(lobby){ const p = pick(null); if(p === 'lobby'){ use(p); return; } const st = lobby.nearSeat(); if(st >= 0){ lobby.sit(st); return; } }
+    if(lobby){ const p = pick(null); if(p === 'lobby'){ use(p); return; } }
+    if(phys && !handsFull() && phys.tryGrab(centreRay(null))) return; // pick up whatever's in front of you
+    if(lobby){ const st = lobby.nearSeat(); if(st >= 0){ lobby.sit(st); return; } }
     if(hallGame) hallGame.keyE();
   }
   // aiming from the keyboard or a controller throws at the middle of the screen: show the dot there for a moment
@@ -684,10 +688,11 @@ function buildHall(){
     if(lobby && lobby.seated()){ if(Math.abs(f) > .3) lobby.stand(); else { player.heading += turn * 1.9 * dt; walking = 0; return; } } // on the sofa: the same
     player.heading += turn * 1.9 * dt;
     crouchT += ((crouch ? 1 : 0) - crouchT) * Math.min(1, dt * 7);
-    const step = f * 2.3 * (hallGame ? hallGame.speedBoost() : 1) * (1 - .55 * crouchT) * (lobby ? lobby.speedScale() : 1) * dt, nx = player.x - Math.sin(player.heading) * step, nz = player.z - Math.cos(player.heading) * step;
-    const wedged = !free(player.x, player.z); // (somehow in a spot you don't fit: any way out that's floor will do)
+    const step = f * 2.3 * (hallGame ? hallGame.speedBoost() : 1) * (1 - .55 * crouchT) * (lobby ? lobby.speedScale() : 1) * (phys ? phys.speedScale() : 1) * dt, nx = player.x - Math.sin(player.heading) * step, nz = player.z - Math.cos(player.heading) * step;
+    const wedged = !free(player.x, player.z), ox = player.x, oz = player.z; // (somehow in a spot you don't fit: any way out that's floor will do)
     if(free(nx, player.z) || (wedged && walkable(nx, player.z))) player.x = nx;
     if(free(player.x, nz) || (wedged && walkable(player.x, nz))) player.z = nz;
+    if(phys && f > .3 && Math.hypot(player.x - ox, player.z - oz) < Math.abs(step) * .5) phys.shove(player.heading, dt); // walking into something heavy: shove it
     player.x = wrapX(player.x); // round the corner and you're back where you started
     walking += ((Math.abs(f) > .05 ? 1 : 0) - walking) * Math.min(1, dt * 8);
   }
@@ -726,10 +731,12 @@ function buildHall(){
     if(activity === 'water'){ const k = tapAt(e); if(k) pour(k); else if(!pouring) $h('hallActText').textContent = touchFirst ? 'Tap a tap: blue for water, red for wine' : 'Click a tap: blue for water, red for wine'; return; }
     if(activity) return;
     if(e.pointerType === 'mouse' && e.button === 2){ throwAction(e); return; } // right click: throw (whatever you're holding, or a business card)
+    if(phys && phys.holding()){ if(phys.holdingBat() || !touchFirst) phys.primary(); else throwAction(e); return; } // left click: put it down, or swing the bat (phones: tap to throw it)
     const hit = pick(e);
     if(hit === 'door') knock();
     else if(hallGame && hallGame.held && !touchFirst && canConsume()) hallGame.consume(); // left click: drink it, eat it
     else if(hit) use(hit);
+    else if(phys && !handsFull() && phys.tryGrab(centreRay(e))){} // pick it up
     else if(touchFirst) throwAction(e); // phones: tap at nothing to throw
     else if(locked()) hintOnce(); else lockMouse(); // click anywhere else to steer with the mouse, shooter-style
   });
@@ -737,6 +744,7 @@ function buildHall(){
   const canConsume = () => { const h = hallGame && hallGame.held; return !!(h && h.kind !== 'postit' && (h.kind === 'sandwich' || !h.empty)); };
   function throwAction(e){
     if(mode === 'entering' || activity) return;
+    if(phys && phys.holding()){ startAudio && startAudio(); phys.throwHeld(centreRay(e).direction.clone()); return; }
     if(hallGame && hallGame.held){
       if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       ray.setFromCamera(ndc, camera); startAudio && startAudio();
@@ -755,7 +763,7 @@ function buildHall(){
   const unlockMouse = () => { if(locked()) document.exitPointerLock(); };
   document.addEventListener('pointerlockchange', () => {
     const on = locked(); $h('hallCross').hidden = !on; edgeTurn = 0;
-    if(on){ target.yaw = look.yaw = 0; $h('hallHint').textContent = 'Mouse to look · W A S D to walk · left click or E to use things · right click or G to throw · Esc to free the pointer'; $h('hallHint').classList.remove('gone'); hideHintSoon(); }
+    if(on){ target.yaw = look.yaw = 0; $h('hallHint').textContent = 'Mouse to look · W A S D to walk · left click or E to use things (or pick them up) · right click or G to throw · Esc to free the pointer'; $h('hallHint').classList.remove('gone'); hideHintSoon(); }
   });
   addEventListener('keydown', e => { if(e.code === 'Escape') unlockMouse(); });
   /* ---------- the Controls panel, behind the button in the top corner (or H) ---------- */
@@ -894,9 +902,10 @@ function buildHall(){
   }
   /* ---------- the game: things to knock over, then the kitchen and the toilets (hallgame.js) ---------- */
   const roomSlug = () => (document.getElementById('roomIn').value || 'lobby').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  let hallGame = null;
+  let hallGame = null, phys = null;
   try{
     hallGame = makeHallGame({ THREE, scene, camera, section, paint, M, HW, L, W2, H, P, office, player, $h, hallEl, blip, noise, gulp: () => gulp(), showScore, roomSlug,
+      physHit: (p, v, m) => phys && phys.hit(p, v, m),
       throwCard: (e, o) => throwCard(e, o), creak: () => creak(), touch: touchFirst,
       name: () => myNameSet, portrait: () => C.portrait(THREE, renderer, window.myGender ? window.myGender() : 'man', window.myLook || null),
       busy: () => !!activity || booth, eotmPhoto,
@@ -914,8 +923,16 @@ function buildHall(){
       crouched: () => crouch, setCrouch: on => toggleCrouch(on), soundOn: () => soundOn && audioStarted, walkable: (x, z) => walkable(x, z), scene, haze: HAZE,
       duck: k => { if(music && soundOn){ const a = SFX.ctx(); music.out.gain.setTargetAtTime(music.level * (1 - .85 * k), a.currentTime, .3); } }, lookAhead: () => { target.yaw = look.yaw = 0; target.pitch = look.pitch = 0; },
       setLook: (yaw, pitch) => { target.yaw = look.yaw = yaw; target.pitch = look.pitch = pitch; }, game: () => hallGame, eye: () => camera,
-      focus: h => focusOn(h), unfocus: () => closeActivity(), focused: () => activity === 'focus', setBar: t => { if(activity === 'focus') $h('hallActText').textContent = t; }, view: () => activity === 'focus' ? cine : null });
+      focus: h => focusOn(h), unfocus: () => closeActivity(), focused: () => activity === 'focus', setBar: t => { if(activity === 'focus') $h('hallActText').textContent = t; }, view: () => activity === 'focus' ? cine : null,
+      phys: () => phys });
   }catch(e){ console.warn('No lobby', e); }
+  /* ---------- picking things up, throwing them, shoving the desks about, the bat (physics.js) ---------- */
+  try{
+    phys = makePhysics({ THREE, office, camera, player, hallEl, scene, touch: touchFirst, noise, blip, say: (t, ms) => hallGame && hallGame.say(t, ms), game: () => hallGame,
+      jumpY: () => jump.y, seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
+  }catch(e){ console.warn('No physics', e); }
+  const centreRay = e => { if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray; };
+  const handsFull = () => !!(hallGame && hallGame.held);
   /* ---------- Employee of the Month: congratulations, then the official photo, taken with your camera ----------
      Resolves with a small JPEG for the frame on the wall, or null to use your character instead. */
   let booth = false;
@@ -1582,6 +1599,7 @@ function buildHall(){
       camera.position.set(player.x, eyeH() + bob * (jump.air ? 0 : 1) * (1 - .6 * crouchT) + jump.y, player.z);
       camera.rotation.set(-.03 + look.pitch + Math.sin(t * .9) * .05 * dz - drunk.hic * .04, player.heading + look.yaw + Math.sin(t * .6) * .07 * dz, Math.sin(t * .7) * .11 * dz);
     }
+    if(phys && mode !== 'entering') phys.update(dt);
     spill.material.color.setHSL(.1, 1, .7 + Math.sin(t * 2.2) * .05);
     signStrip.offset.x += ((meetingOn() ? 0 : 1 / 3) - signStrip.offset.x) * Math.min(1, dt * 6); // slide the sign across
     const fl = (Math.sin(t * 0.7) > .93 && Math.random() < .35) || Math.random() < .004; flicker.color.set(fl ? '#8f8a70' : '#fffbe6');
@@ -1591,9 +1609,9 @@ function buildHall(){
     if(screenTex) screenTex.needsUpdate = true;
     if(mode !== 'entering' && !activity) placeFloat(nameBox, nameAnchor(), .02);
     if(!activity && !cine && mode !== 'entering'){
-      const n = nearestThing(), p = $h('hallPrompt');
+      const n = phys && phys.holding() ? null : nearestThing(), p = $h('hallPrompt'); // (hands full of something from physics.js: E's for that)
       if(n){ p.hidden = false; p.textContent = ({ tv: touchFirst ? 'Tap the TV to watch' : 'Press E to watch the TV', arcade: touchFirst ? 'Tap the arcade to play' : 'Press E to play the arcade', water: touchFirst ? 'Tap the cooler for a drink' : 'Press E for a drink', mirror: touchFirst ? 'Tap the mirror to ask it a question' : 'Press E to ask the mirror a question', fax: touchFirst ? 'Tap the fax machine to fax us your ideas' : 'Press E to fax us your ideas' })[n] || (n.startsWith('near:') && lobby ? lobby.nearLabel(n.slice(5), touchFirst) : ''); }
-      else p.hidden = true;
+      else{ const t = phys && !handsFull() && !(lobby && lobby.seated()) && phys.prompt(centreRay(null)); p.hidden = !t; if(t) p.textContent = t; } // (something you could pick up, or shove)
     }
     if(portal && portal.live){
       camera.updateMatrixWorld(); window.Board.portalView(camera, portalFrom); portal.tex.needsUpdate = true;
@@ -1617,7 +1635,7 @@ function buildHall(){
   listenToRoom();
   window.Hall = {
     active: true, status, reset, setStream, enter,
-    _test: { office, lobby: () => lobby, goto(x, z, heading){ player.x = x; player.z = z; if(heading != null) player.heading = heading; look.yaw = 0; look.pitch = 0; }, pickAt(x, y){ const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); return r.intersectObjects(scene.children, true).slice(0, 3).map(h => { const chain = []; for(let o = h.object; o; o = o.parent) chain.push(o.name || o.type); return { d: +h.distance.toFixed(2), p: h.point.toArray().map(v => +v.toFixed(2)), geo: h.object.geometry.type, w: h.object.geometry.parameters, chain: chain.join('<'), mat: h.object.material.map ? 'map' : h.object.material.color && h.object.material.color.getHexString() }; }); }, info: () => renderer.info.render, frames: () => frameInfo, cards: () => cards.map(c => [+c.m.position.x.toFixed(2), +c.m.position.y.toFixed(2), +c.m.position.z.toFixed(2), c.flying]), crouch: on => toggleCrouch(on), tapScreen: k => { const p = cooler.localToWorld(new THREE.Vector3(k === 'wine' ? .06 : -.06, .77, .21)).project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }, dizzy: () => dizzy(),  use, teleport(x, z, h){ player.x = x; player.z = z; player.heading = h; target.yaw = target.pitch = 0; } },
+    _test: { office, lobby: () => lobby, phys: () => phys, goto(x, z, heading){ player.x = x; player.z = z; if(heading != null) player.heading = heading; look.yaw = 0; look.pitch = 0; }, pickAt(x, y){ const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); return r.intersectObjects(scene.children, true).slice(0, 3).map(h => { const chain = []; for(let o = h.object; o; o = o.parent) chain.push(o.name || o.type); return { d: +h.distance.toFixed(2), p: h.point.toArray().map(v => +v.toFixed(2)), geo: h.object.geometry.type, w: h.object.geometry.parameters, chain: chain.join('<'), mat: h.object.material.map ? 'map' : h.object.material.color && h.object.material.color.getHexString() }; }); }, info: () => renderer.info.render, frames: () => frameInfo, cards: () => cards.map(c => [+c.m.position.x.toFixed(2), +c.m.position.y.toFixed(2), +c.m.position.z.toFixed(2), c.flying]), crouch: on => toggleCrouch(on), tapScreen: k => { const p = cooler.localToWorld(new THREE.Vector3(k === 'wine' ? .06 : -.06, .77, .21)).project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }, dizzy: () => dizzy(),  use, teleport(x, z, h){ player.x = x; player.z = z; player.heading = h; target.yaw = target.pitch = 0; } },
     game: () => hallGame, project: (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return { clientX: (p.x + 1) / 2 * innerWidth, clientY: (1 - p.y) / 2 * innerHeight }; }, throwCard, _cardsRaw: () => cards, _cards: () => cards.map(c => ({ p: c.m.position.toArray().map(v => +v.toFixed(2)), b: c.bounces, f: c.flying, age: +c.age.toFixed(2) })), cam: () => camera.position.toArray().map(v => +v.toFixed(2)), cardCount: () => cards.length, cardsFlying: () => cards.filter(c => c.flying).length,
     state: () => ({ mode, activity, name: myNameSet, sound: soundOn, music: !!music, murmur: !!murmur, player: { ...player }, game: game.state, room: { ...hum, fresh: Date.now() - hum.last < 3000 } }),
   };

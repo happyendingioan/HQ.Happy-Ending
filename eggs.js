@@ -382,6 +382,8 @@ export function makeEggs(E){
     { id: 'usb', x: 44, y: 20, r: 40, name: 'A USB stick', note: 'Labelled FINAL_final_v7_ACTUAL.', art: `<rect x="-2.5" y="-.8" width="5" height="1.6" rx=".3" fill="#17171a"/><rect x="2.5" y="-.55" width="1.4" height="1.1" fill="#c9ccd0"/>` },
     { id: 'pod', x: 26, y: 19, r: 0, name: 'One AirPod', note: 'The other one is in the tunnel.', art: `<ellipse rx="1" ry=".9" fill="#f6f6f2"/><rect x="-.35" y=".4" width=".7" height="2.4" rx=".35" fill="#f6f6f2"/>` },
     { id: 'lanyard', x: 14, y: 25, r: 0, name: "Ross's lucky lanyard", note: "Of course it's here.", art: `<path d="M-5 -5 Q0 3 5 -5" fill="none" stroke="#f2c21b" stroke-width=".8"/><rect x="-2" y="-1" width="4" height="5.4" rx=".4" fill="#f6f4ee" stroke="#999" stroke-width=".2"/><rect x="-1.3" y=".1" width="2.6" height="1.6" fill="#17171a"/>` },
+    { id: 'bat', x: 37, y: 29, r: -9, act: 'bat', name: 'A baseball bat', note: 'Nobody here plays baseball.',
+      art: `<path d="M-16 -.55 L-4 -.6 Q4 -1.7 15 -1.75 Q16.6 -1.6 16.6 0 Q16.6 1.6 15 1.75 Q4 1.7 -4 .6 L-16 .55Z" ${S('#8a6334', '#d2a466')}/><rect x="-16.2" y="-.75" width="1.1" height="1.5" rx=".4" fill="#3a2a18"/><rect x="-15" y="-.62" width="5.5" height="1.24" fill="#1d1d22"/><path d="M2 -.9 Q8 -1.4 14 -1.3" stroke="#f0cf96" stroke-width=".35" fill="none"/>` },
     { id: 'keys', x: 31, y: 18, r: 25, act: 'keys', name: 'A bunch of keys', note: 'One of them is labelled "DO NOT".',
       art: `<circle r="1.4" fill="none" stroke="#c9ccd0" stroke-width=".4"/><g fill="#c9a227"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3.4"/></g><g fill="#c9ccd0" transform="rotate(50)"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3"/></g><g fill="#c9a227" transform="rotate(-55)"><circle cx="0" cy="3.2" r="1"/><rect x="-.3" y="4" width=".6" height="2.8"/></g><rect x="1.2" y="-4.2" width="2.6" height="3.6" rx=".3" fill="#ffd21a" transform="rotate(-20)"/>` },
   ];
@@ -403,6 +405,7 @@ export function makeEggs(E){
   function verbFor(it){
     if(it.act === 'throw') return touchFirst ? 'Tap to take it (tap again to throw)' : 'Click to take it (then right click or G to throw)';
     if(it.act === 'keys') return 'Click to take them';
+    if(it.act === 'bat') return 'Click to take it';
     if(it.act === 'hat' || it.act === 'costume') return isWorn(it) ? 'You\'re wearing it in your meetings. Click to take it off.' : 'Click to wear it in your meetings';
     return '';
   }
@@ -414,8 +417,10 @@ export function makeEggs(E){
     return true;
   }
   function useCrateThing(it){
+    if(it.act === 'bat'){ const ph = E.phys && E.phys(); if(!ph) return say(it.note, 2200); if(ph.takeBat()){ closeOv(); E.blip && E.blip(330, 660, .1, .08); } return; }
     if(it.act === 'throw' || it.act === 'keys'){
       const g = E.game && E.game(); if(!g) return; if(g.held && !g.held.empty) return say('Your hands are full. Drink up or throw it first.', 2200);
+      const ph = E.phys && E.phys(); if(ph && ph.holding()) return say('Your hands are full.', 2000);
       closeOv(); g.hold(it.id, lost.localToWorld(new THREE.Vector3(0, .5, 0)));
       if(it.act === 'keys') say('A bunch of keys. Wonder what they open…', 2600); else say(touchFirst ? 'Tap anywhere to throw it.' : 'Right click (or G) to throw it.', 2400);
       return;
@@ -859,7 +864,9 @@ export function makeEggs(E){
   /* ---------- the computers on the desks: a little desktop of our own (pc.js): the browser, the email, Muddy, the bin ---------- */
   let pc = null, pcLoading = null;
   async function openPC(){ pcLoading ||= import('./pc.js').then(m => m.makePC({ openOv, ov: E.ov, say, esc })); pc = await pcLoading; pc.open(); }
-  (office.monitors || []).forEach((m, i) => { const at = new THREE.Vector3(m.x, (m.y || .75) + .3, m.z); thing('pc:' + i, null, 'to use the computer', openPC, { r: 1.15, pos: () => at }); });
+  const AWAY = new THREE.Vector3(1e4, 0, 1e4);
+  (office.monitors || []).forEach((m, i) => { const at = new THREE.Vector3(m.x, (m.y || .75) + .3, m.z), home = at.clone(); // (once it's been moved, physics.js says where it is, and whether it's still any use)
+    thing('pc:' + i, null, 'to use the computer', openPC, { r: 1.15, pos: () => !m.at ? home : m.usable ? at.set(m.at.x, m.at.y, m.at.z) : AWAY }); });
 
   /* ---------- the photocopiers, and the noticeboard the copies go up on ---------- */
   const board = group(office.OFFICE.x0 + .015, 1.55, 8.5, Math.PI / 2);

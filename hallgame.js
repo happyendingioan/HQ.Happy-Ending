@@ -417,6 +417,7 @@ export function makeGame(ctx){
         const n = _n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld); if(n.dot(f.vel) > 0) n.negate();
         const speed = f.vel.length();
         const it = itemOf(hit.object); if(it) knock(it, f.vel, 1.1, f.from); // knock over what it hits...
+        if(ctx.physHit) ctx.physHit(hit.point, f.vel, f.heavy ? .3 : .15); // (and give a shove to whatever it hit, if it's something with a weight)
         if(f.heavy){ for(const o of items) if(!o.down && o.g.position.distanceTo(hit.point) < .75) knock(o, f.vel.clone().add(o.g.position.clone().sub(hit.point)), 1.3, f.from); crumbs(hit.point, 14); ctx.noise(.2, 400, 150, .4, 1); } // ...the sandwich takes out everything near
         if(f.full){ splash(hit.point, n.clone(), f.color); f.full = false; const u = f.g.userData; if(u.liq) u.liq.visible = false; }
         if(f.glass && speed > 2){ smash(hit.point, f.kind === 'beer' ? '#5a3a10' : '#dfefff', 9); fx.remove(f.g); flying.splice(i, 1); done = true; break; }
@@ -988,6 +989,7 @@ export function makeGame(ctx){
   if(points) ctx.showScore(points, '');
   return {
     update, onCardHit, speedBoost, throwBoost, walkable, doorway, blocked, use, drawStart, drawMove, drawEnd, keyE,
+    staticRoot: root, // (physics.js: the kitchen and the toilets are solid)
     nib: d => { if(unlocked.bathroom && inRoom('bathroom')){ setNib(pen.nib + d); return true; } return false; },
     hold, consume, throwHeld, get held(){ return held; }, get seated(){ return seated; }, stand, say,
     pickables: () => pickables,

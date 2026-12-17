@@ -149,6 +149,20 @@ THE GALLERY (in the office)
   filling most of it). No paragraphs of text. Click a piece to see it big, with a link to the project. Tune it in
   lobby.js (BIG and fitForWall).
 
+PICKING THINGS UP, THROWING THEM, SHOVING THE DESKS (in the office)
+  Everything on and around the desks has a weight (office.js: MASS): monitors 5 kg, computers 7-9, keyboards 1,
+  chairs 12-15, beanbags 6, armchairs 24, desks 40, sofas 55-75. Click a thing (or look at it and press E) to pick it
+  up, again to put it down, right click (or G) to throw it: the lighter it is, the further it goes. On a phone: tap it,
+  tap again to throw, or the Put down button. Anything over 26 kg is too heavy to lift: walk into it and keep walking to
+  shove it (slower the heavier it is). Walking into the light things pushes them along. Chairs: click the seat to sit,
+  the back to pick it up. Monitors crack if they hit something hard enough, keyboards lose keys, and anything flying
+  past the cups on the desks knocks them over (points, like the cards). Lost property has a baseball bat: click (or
+  E, or tap) to swing it, right click or G to throw it.
+  It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB).
+  Each thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office
+  to wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk, the filing
+  cabinets and the bookcases are fixed.
+
 PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
   The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet,
   "Happy Rooms – Portfolio Drop-offs" (when, name, email, portfolio link, message, country), newest at the top. The
