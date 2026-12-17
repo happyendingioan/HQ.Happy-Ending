@@ -1983,6 +1983,29 @@ export function makePhysics(ctx){
     return best;
   }
 
+  /* ---------- smoke: the bigger the fire, the thicker the haze; it fills the place from the ceiling down, and hangs about
+     after the fire's out (the sprinklers clear it faster) ---------- */
+  let haze = 0, smokeLayer = null, fogNear = null, fogFar = null, fogCol = null, bgCol = null;
+  const SMOKE_COL = new THREE.Color('#2b2724');
+  function updateHaze(dt){
+    const sc = ctx.scene; if(!sc || !sc.fog) return;
+    const want = Math.min(1, (burning.size + carpetBurning * .45) / 38);
+    haze += (want - haze) * Math.min(1, dt * (want > haze ? .12 : sprinkling ? .1 : .025)); // (slow to build, slower to clear)
+    if(haze < .002 && !smokeLayer) return;
+    if(fogNear === null){ fogNear = sc.fog.near; fogFar = sc.fog.far; fogCol = sc.fog.color.clone(); bgCol = sc.background && sc.background.isColor ? sc.background.clone() : null; }
+    const h = haze, e = h * (2 - h);
+    sc.fog.near = fogNear + (.4 - fogNear) * e; sc.fog.far = fogFar + (6.5 - fogFar) * e;
+    sc.fog.color.copy(fogCol).lerp(SMOKE_COL, e * .85); if(bgCol) sc.background.copy(bgCol).lerp(SMOKE_COL, e * .85);
+    if(!smokeLayer){ // a ceiling of smoke, rolling, coming down as it thickens
+      const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+      for(let i = 0; i < 90; i++){ const px = Math.random() * 256, py = Math.random() * 256, r = 20 + Math.random() * 60, g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, `rgba(${30 + Math.random() * 25 | 0},${27 + Math.random() * 20 | 0},${24 + Math.random() * 18 | 0},.5)`); g.addColorStop(1, 'rgba(30,27,24,0)'); for(const ox of [-256, 0, 256]) for(const oy of [-256, 0, 256]){ x.save(); x.translate(ox, oy); x.fillStyle = g; x.fillRect(0, 0, 256, 256); x.restore(); } }
+      const tx = new THREE.CanvasTexture(c); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(6, 6);
+      smokeLayer = [0, 1].map(i => { const m = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ map: i ? tx.clone() : tx, color: '#5a524a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); if(i){ m.material.map.repeat.set(4, 4); m.material.map.needsUpdate = true; } fx.add(m); return m; });
+    }
+    const top = office.wallH || office.H || 2.7;
+    smokeLayer.forEach((m, i) => { m.visible = h > .01; m.position.set(player.x, top - .05 - e * (i ? 1.1 : .6), player.z); m.material.opacity = Math.min(.9, e * (i ? .55 : .8)); m.material.map.offset.x += dt * (i ? .004 : -.003); m.material.map.offset.y += dt * (i ? .002 : .003); });
+  }
+
   /* ---------- the flamethrower's tank: throw it on a fire and, after a second of hissing, it goes up. Everything around it with it ---------- */
   function updateTank(dt){
     const ly = lying.flamer; if(!ly || ly.parked || !ly.body) return;
@@ -2011,7 +2034,7 @@ export function makePhysics(ctx){
     if(lastP){ walkVel.set((player.x - lastP.x) / Math.max(dt, 1e-3), 0, (player.z - lastP.z) / Math.max(dt, 1e-3)); if(walkVel.length() > 6) walkVel.set(0, 0, 0); } lastP = { x: player.x, z: player.z };
     shoving = Math.max(0, shoving - dt);
     if(meterT > 0){ meterT -= dt; if(meterT <= 0) meter.hidden = true; }
-    updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt); updateGuns(dt); updateShots(dt); updateRacks();
+    updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt); updateGuns(dt); updateShots(dt); updateRacks(); updateHaze(dt);
     if(!live) return;
     updateFire(dt); updateCarpet(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
     for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)

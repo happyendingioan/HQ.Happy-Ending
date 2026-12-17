@@ -180,6 +180,8 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   a huge blast that sets everything round it alight.
   The carpet catches too (office and reception): from whatever's burning on it, or the flamethrower, and the fire
   creeps across the floor patch by patch, setting light to what's standing on it, and leaves it charred black.
+  Smoke: the bigger the fire, the thicker the haze (physics.js: updateHaze): it fills the place from the ceiling down,
+  the far side of the room disappears into it, and it hangs about after the fire.s out (the sprinklers clear it faster).
   Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
   slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
   (only once it's a big fire: about half a room ablaze, floor and all; they stop as soon as it's out) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
