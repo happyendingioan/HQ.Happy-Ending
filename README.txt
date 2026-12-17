@@ -168,7 +168,27 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   works, with the cracks over its screen), keyboards lose keys, glass smashes (the vending machine's window, and its
   snacks fall out; the coffee table's top), the fridge and the vending machine dent, books come off the shelves, cups
   and things on the shelves go over. Everything can take so much (by its weight), then it breaks apart into pieces you
-  can pick up too. Not the walls, the fitted furniture or the reception desk.
+  can pick up too. Not the walls, the fitted furniture or the reception desk. Things dent first (bashed corners,
+  pushed-in panels) and only break once they've had enough, and they break along their lines: a monitor's screen off
+  its back, a computer's side panel off, a chair's seat off its base, a desk's top off its legs. Mugs and glasses smash.
+  Keyboards: click one to pick it up and it's a weapon, like the bat. It loses keys with every hit and breaks after four.
+  The damage bill (top left) adds up what you've broken, and remembers your worst day.
+  Hidden things: smash the sofa and there's a lighter in it; smash the vending machine (or its window) and a
+  sledgehammer falls out; the tall filing cabinet has a leaf blower in it.
+  Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
+  slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
+  and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
+  slippery for a minute). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
+  Grenades start fires too.
+  Electricity: throw a drink over a computer and it sparks and smokes; three and it catches fire, and the power may
+  trip. Smashing five monitors trips it too. Power off: the lights go out, the computers and the vending machine stop.
+  The fuse box is on the wall by the kitchen door: E to reset it (or to flip the main switch yourself). Smash the
+  fuse box and the power's gone until you come back.
+  The water cooler: smash it and the water spreads across the floor. It's slippery (you slide).
+  The ceiling: shoot it with the blunderbuss and the tiles come down and the lights pop.
+  The sledgehammer goes through the plasterboard wall between reception and the office, by the vending machine
+  (office.js: breakWall; a block at a time; a grenade does it too). Knock out enough and you can walk (or crouch)
+  through. The leaf blower (hold the button) blows paper, cups and light things away, and fans a fire.
   It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB). Each
   thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office to
   wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk and the filing

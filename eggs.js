@@ -199,6 +199,7 @@ export function makeEggs(E){
   let vending = null;
   function buy(){
     if(vending) return;
+    if(office.powerOff) return say('No power. The fuse box is by the kitchen door.', 2400);
     const vp = vend.userData.phys; if(vp.tipped || vp.wrecked) return say(vp.tipped ? "It's on its side. It's not going to work like that." : "It's had it.", 2400);
     const s = pickOne(slots); vending = { s, t: 0 };
     tone(300, 0, .12, { vol: .04 }); hiss(.15, 1.1, { vol: .03, freq: 300, q: 3 });
@@ -227,6 +228,11 @@ export function makeEggs(E){
     }, { pos: () => m.holder.getWorldPosition(wp), when: () => false });
   });
 
+  /* ---------- the fuse box (office.js), by the kitchen door: the power trips (physics.js); reset it here ---------- */
+  if(office.fusebox){ const fpos = office.fusebox.getWorldPosition(new THREE.Vector3()), ph = () => E.phys && E.phys();
+    thing('fusebox', null, t => (t ? 'Tap ' : 'Press E ') + (ph() && ph().fuseBroken() ? 'to look at the fuse box. It\'s had it.' : ph() && ph().powerOff() ? 'to reset the power' : 'to flip the main switch (the lights go out)'),
+      () => { const p = ph(); if(!p) return; if(p.fuseBroken()) return say('Smashed. The power\'s not coming back today.', 2400); if(p.powerOff()) p.powerReset(); else p.powerTrip(); },
+      { r: 1.3, pos: () => fpos }); }
   /* ---------- the flickering tube ---------- */
   const FL = 1, fx = office.fixtures[FL], tube = office.lights[FL], tubeI = tube.intensity;
   const hitbox = add(new THREE.BoxGeometry(.8, .1, .8), hide, fx[0], fx[2] - .06, fx[1]);
@@ -346,7 +352,7 @@ export function makeEggs(E){
   }
   // what's in it: drawn in centimetres, looking down into the crate (70 x 44 inside), the big things at the bottom
   const S = (s, f, extra = '') => `fill="${f}" ${s ? `stroke="${s}" stroke-width=".25"` : ''} ${extra}`;
-  const TOOLS = ['bat', 'axe', 'blunderbuss', 'grenade']; // (things for wrecking the office: physics.js)
+  const TOOLS = ['bat', 'axe', 'blunderbuss', 'grenade', 'extinguisher']; // (things for wrecking the office: physics.js)
   const CRATE = [
     { id: 'sombrero', x: 17, y: 22, r: -8, act: 'hat', name: 'A massive sombrero', note: 'From the 2017 Christmas party. Nobody remembers why.',
       art: `<circle r="19" ${S('#a8782a', '#d9a84a')}/><circle r="16.5" fill="none" stroke="#c4161c" stroke-width="1.2"/><circle r="15" fill="none" stroke="#2a8a3a" stroke-width=".7" stroke-dasharray="2 1.5"/><circle r="7" ${S('#a8782a', '#c99a40')}/><circle r="4.5" fill="#d9a84a"/><circle r="7.6" fill="none" stroke="#c4161c" stroke-width="1"/>` },
@@ -393,6 +399,8 @@ export function makeEggs(E){
       art: `<path d="M-15 -1.8 L-5 -.9 L-5 1.4 L-15 2.7Z" ${S('#5a3a1a', '#8a5a2b')}/><path d="M-6 -.7 L10 -.9 L15 -2.7 L15 2.7 L10 .9 L-6 .7Z" ${S('#7a5a10', '#c9a227')}/><rect x="-7.2" y="-1.2" width="3" height="2.3" fill="#3a3a3a"/>` },
     { id: 'grenade', x: 47, y: 37, r: 12, act: 'grenade', name: 'A box of grenades', note: 'Under the Christmas decorations. Nobody knows who ordered them.',
       art: `<ellipse rx="2.6" ry="3.4" ${S('#2c3618', '#5a6b2e')}/><path d="M-2.4 -1 H2.4 M-2.6 1 H2.6 M0 -3.3 V3.3" stroke="#3a4720" stroke-width=".35"/><rect x="-1" y="-4.6" width="2" height="1.4" fill="#8a8d90"/><path d="M1 -4.4 L3.6 -2.6 L3.2 -1" stroke="#8a8d90" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-5" r="1.1" fill="none" stroke="#c9ccd0" stroke-width=".35"/>` },
+    { id: 'extinguisher', x: 8, y: 9, r: 70, act: 'extinguisher', name: 'A fire extinguisher', note: 'It should be on the wall. Somebody used it as a doorstop.',
+      art: `<rect x="-3.2" y="-9" width="6.4" height="17" rx="2.4" ${S('#7a0d10', '#c4161c')}/><rect x="-2.4" y="-2" width="4.8" height="4" fill="#f4f2ea"/><rect x="-1" y="-11.2" width="2" height="2.4" fill="#222"/><path d="M1 -10.5 Q5 -10 4.5 -5" stroke="#222" stroke-width=".8" fill="none"/>` },
     { id: 'keys', x: 31, y: 18, r: 25, act: 'keys', name: 'A bunch of keys', note: 'One of them is labelled "DO NOT".',
       art: `<circle r="1.4" fill="none" stroke="#c9ccd0" stroke-width=".4"/><g fill="#c9a227"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3.4"/></g><g fill="#c9ccd0" transform="rotate(50)"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3"/></g><g fill="#c9a227" transform="rotate(-55)"><circle cx="0" cy="3.2" r="1"/><rect x="-.3" y="4" width=".6" height="2.8"/></g><rect x="1.2" y="-4.2" width="2.6" height="3.6" rx=".3" fill="#ffd21a" transform="rotate(-20)"/>` },
   ];
@@ -875,7 +883,7 @@ export function makeEggs(E){
   async function openPC(m){ pcLoading ||= import('./pc.js').then(m => m.makePC({ openOv, ov: E.ov, say, esc })); pc = await pcLoading; pc.open(m && m.broken ? (office.monitors.indexOf(m) + 1) : 0); } // (a cracked monitor: cracks over the screen)
   const AWAY = new THREE.Vector3(1e4, 0, 1e4);
   (office.monitors || []).forEach((m, i) => { const at = new THREE.Vector3(m.x, (m.y || .75) + .3, m.z), home = at.clone(); // (once it's been moved, physics.js says where it is, and whether it's still any use)
-    thing('pc:' + i, null, t => (t ? 'Tap ' : 'Press E ') + (m.broken ? "to use the computer (the screen's cracked)" : 'to use the computer'), () => openPC(m), { r: 1.15, pos: () => !m.at ? home : m.usable ? at.set(m.at.x, m.at.y, m.at.z) : AWAY }); });
+    thing('pc:' + i, null, t => (t ? 'Tap ' : 'Press E ') + (m.broken ? "to use the computer (the screen's cracked)" : 'to use the computer'), () => openPC(m), { r: 1.15, pos: () => office.powerOff ? AWAY : !m.at ? home : m.usable ? at.set(m.at.x, m.at.y, m.at.z) : AWAY }); }); // (no power: no computers)
 
   /* ---------- the photocopiers, and the noticeboard the copies go up on ---------- */
   const board = group(office.OFFICE.x0 + .015, 1.55, 8.5, Math.PI / 2);

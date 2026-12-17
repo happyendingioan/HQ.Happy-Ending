@@ -677,6 +677,7 @@ function buildHall(){
   }
   $h('hallJumpBtn').hidden = !touchFirst;
   $h('hallJumpBtn').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); startJump(); });
+  const slide = { x: 0, z: 0 };
   function movePlayer(dt){
     let f = stick.f + gpad.f, turn = stick.turn + gpad.turn;
     if(keys.has('up')) f += 1; if(keys.has('down')) f -= 1; if(keys.has('left')) turn += 1; if(keys.has('right')) turn -= 1;
@@ -686,10 +687,14 @@ function buildHall(){
     if(lobby && lobby.seated()){ if(Math.abs(f) > .3) lobby.stand(); else { player.heading += turn * 1.9 * dt; walking = 0; return; } } // on the sofa: the same
     player.heading += turn * 1.9 * dt;
     crouchT += ((crouch ? 1 : 0) - crouchT) * Math.min(1, dt * 7);
-    const step = f * 2.3 * (hallGame ? hallGame.speedBoost() : 1) * (1 - .55 * crouchT) * (lobby ? lobby.speedScale() : 1) * (phys ? phys.speedScale() : 1) * dt, nx = player.x - Math.sin(player.heading) * step, nz = player.z - Math.cos(player.heading) * step;
+    let step = f * 2.3 * (hallGame ? hallGame.speedBoost() : 1) * (1 - .55 * crouchT) * (lobby ? lobby.speedScale() : 1) * (phys ? phys.speedScale() : 1) * dt, nx = player.x - Math.sin(player.heading) * step, nz = player.z - Math.cos(player.heading) * step;
     const wedged = !free(player.x, player.z), ox = player.x, oz = player.z; // (somehow in a spot you don't fit: any way out that's floor will do)
-    if(free(nx, player.z) || (wedged && walkable(nx, player.z))) player.x = nx;
-    if(free(player.x, nz) || (wedged && walkable(player.x, nz))) player.z = nz;
+    // a wet floor (the water cooler, the sprinklers: physics.js): you don't stop or turn when you want to
+    const sl = phys ? phys.slip(player.x, player.z) : 0, want = { x: (nx - player.x) / Math.max(dt, 1e-3), z: (nz - player.z) / Math.max(dt, 1e-3) };
+    if(sl > 0){ const k = 1 - Math.exp(-dt * (1 - sl) * 6); slide.x += (want.x - slide.x) * k; slide.z += (want.z - slide.z) * k; nx = player.x + slide.x * dt; nz = player.z + slide.z * dt; }
+    else { slide.x = want.x; slide.z = want.z; }
+    if(free(nx, player.z) || (wedged && walkable(nx, player.z))) player.x = nx; else slide.x *= -.3;
+    if(free(player.x, nz) || (wedged && walkable(player.x, nz))) player.z = nz; else slide.z *= -.3;
     if(phys && f > .3 && Math.hypot(player.x - ox, player.z - oz) < Math.abs(step) * .5) phys.shove(player.heading, dt); // walking into something heavy: shove it
     player.x = wrapX(player.x); // round the corner and you're back where you started
     walking += ((Math.abs(f) > .05 ? 1 : 0) - walking) * Math.min(1, dt * 8);
@@ -918,7 +923,7 @@ function buildHall(){
   let hallGame = null, phys = null;
   try{
     hallGame = makeHallGame({ THREE, scene, camera, section, paint, M, HW, L, W2, H, P, office, player, $h, hallEl, blip, noise, gulp: () => gulp(), showScore, roomSlug,
-      physHit: (p, v, m) => phys && phys.hit(p, v, m),
+      physHit: (p, v, m, info) => phys && phys.hit(p, v, m, info),
       throwCard: (e, o) => throwCard(e, o), creak: () => creak(), touch: touchFirst,
       name: () => myNameSet, portrait: () => C.portrait(THREE, renderer, window.myGender ? window.myGender() : 'man', window.myLook || null),
       busy: () => !!activity || booth, eotmPhoto,
@@ -943,7 +948,9 @@ function buildHall(){
   try{
     phys = makePhysics({ THREE, office, camera, player, hallEl, scene, touch: touchFirst, noise, blip, say: (t, ms) => hallGame && hallGame.say(t, ms), game: () => hallGame,
       jumpY: () => jump.y, lockMouse: () => lockMouse(), locked: () => locked(), // (and the kick of a gun: the view jumps up, and mostly comes back)
-      recoil: a => { look.pitch = Math.min(1.45, look.pitch + a); target.pitch = Math.min(1.45, target.pitch + a * .3); }, seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
+      recoil: a => { look.pitch = Math.min(1.45, look.pitch + a); target.pitch = Math.min(1.45, target.pitch + a * .3); },
+      cooler: () => cooler, pushPlayer: (dx, dz) => { if(free(player.x + dx, player.z)) player.x += dx; if(free(player.x, player.z + dz)) player.z += dz; }, // (the extinguisher's kick)
+      seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
   }catch(e){ console.warn('No physics', e); }
   const centreRay = e => { if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray; };
   const handsFull = () => !!(hallGame && hallGame.held);
@@ -1393,6 +1400,7 @@ function buildHall(){
   });
   $h('eightQ').addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Escape') closeActivity(); });
   async function openWater(){
+    if(phys && phys.coolerBroken()){ if(hallGame) hallGame.say('It\'s empty. It\'s all on the carpet.', 1800); return; }
     if(canConsume()){ hallGame.say('Your hands are full. Finish it or throw it first.'); return; }
     if(hallGame && hallGame.held) hallGame.hold(null);
     activity = 'water'; keys.clear(); bar('water'); startAudio();
@@ -1624,7 +1632,7 @@ function buildHall(){
     if(mode !== 'entering' && !activity) placeFloat(nameBox, nameAnchor(), .02);
     if(!activity && !cine && mode !== 'entering'){
       const n = phys && phys.holding() ? null : nearestThing(), p = $h('hallPrompt'); // (hands full of something from physics.js: E's for that)
-      if(n){ p.hidden = false; p.textContent = ({ tv: touchFirst ? 'Tap the TV to watch' : 'Press E to watch the TV', arcade: touchFirst ? 'Tap the arcade to play' : 'Press E to play the arcade', water: touchFirst ? 'Tap the cooler for a drink' : 'Press E for a drink', mirror: touchFirst ? 'Tap the mirror to ask it a question' : 'Press E to ask the mirror a question', fax: touchFirst ? 'Tap the fax machine to fax us your ideas' : 'Press E to fax us your ideas' })[n] || (n.startsWith('near:') && lobby ? lobby.nearLabel(n.slice(5), touchFirst) : ''); }
+      if(n){ p.hidden = false; p.textContent = ({ tv: touchFirst ? 'Tap the TV to watch' : 'Press E to watch the TV', arcade: touchFirst ? 'Tap the arcade to play' : 'Press E to play the arcade', water: phys && phys.coolerBroken() ? 'The water cooler\'s smashed' : touchFirst ? 'Tap the cooler for a drink' : 'Press E for a drink', mirror: touchFirst ? 'Tap the mirror to ask it a question' : 'Press E to ask the mirror a question', fax: touchFirst ? 'Tap the fax machine to fax us your ideas' : 'Press E to fax us your ideas' })[n] || (n.startsWith('near:') && lobby ? lobby.nearLabel(n.slice(5), touchFirst) : ''); }
       else{ const t = phys && !handsFull() && !(lobby && lobby.seated()) && phys.prompt(centreRay(null)); p.hidden = !t; if(t) p.textContent = t; } // (something you could pick up, or shove)
     }
     if(portal && portal.live){

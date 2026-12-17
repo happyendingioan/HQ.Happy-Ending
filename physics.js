@@ -55,7 +55,7 @@ export function makePhysics(ctx){
 
   /* ---------- the things: from the office, once its models are in; and anything else with userData.phys ---------- */
   function addItem(p, home, loose){
-    const it = { p, body: null, out: !!loose, loose: !!loose, seats: [], home, hp: 22 * Math.pow(p.mass, .75) };
+    const it = { p, body: null, out: !!loose, loose: !!loose, seats: [], home, hp: hpOf(p) }; it.hpMax = it.hp;
     it.mat = new THREE.Matrix4().compose(home.pos, home.q, V(1, 1, 1)); it.inv = it.mat.clone().invert();
     // the seats that go with it (a chair's, a sofa's): they move with it
     for(const s of office.SEATS || []){
@@ -66,6 +66,9 @@ export function makePhysics(ctx){
     items.push(it);
     return it;
   }
+  // how much a thing can take before it breaks (it dents and buckles well before that). Glass and mugs: not much
+  const FRAGILE = /^(mug|glass)/;
+  const hpOf = p => FRAGILE.test(p.m) ? 6 : 55 * Math.pow(p.mass, .75);
   const yawOfQ = q => { const f = V(0, 0, 1).applyQuaternion(q); return Math.atan2(f.x, f.z); };
   let readyAt = 0;
   office.ready.then(() => {
@@ -111,7 +114,7 @@ export function makePhysics(ctx){
       playerBody = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x, -30, player.z)); // (nothing on it: just something for the queries to leave out)
       for(const it of items) it.body.sleep();
       untangle();
-      indexBooks();
+      indexBooks(); setupWall(); setupFixtures();
       live = true; clearTimeout(slow);
       if(debug) console.info('physics: ' + items.length + ' things');
     })().catch(e => { clearTimeout(slow); console.warn('physics', e); starting = null; throw e; });
@@ -291,7 +294,7 @@ export function makePhysics(ctx){
   // after each step: the things that moved follow their bodies, their place in the walking grid, their seats, the PCs
   function follow(){
     for(const it of items){
-      if(!it.out || it.gone) continue;
+      if(!it.out || it.gone || it.wielded) continue;
       const asleep = it.body.isSleeping();
       if(!asleep || it.dirty){ syncOne(it); it.dirty = !asleep; }
       if(asleep && !it.wasAwake) continue;
@@ -301,7 +304,7 @@ export function makePhysics(ctx){
       // a crash: its speed changed suddenly (hit a wall, the floor, something else), not by you: that hurts it
       if(it.pv && !isHeld && performance.now() - (it.kicked || 0) > 120 && performance.now() - (it.wokeAt || 0) > 800){
         const dv = Math.hypot(lin.x - it.pv.x, lin.y - it.pv.y, lin.z - it.pv.z);
-        if(dv > 3) hurt(it, (dv - 3) * 2.8 * Math.sqrt(it.p.mass), null);
+        if(dv > 3){ hurt(it, (dv - 3) * 2.8 * Math.sqrt(it.p.mass), null); hitFixtures(centre(it), it.r, (dv - 3) * .4 * Math.min(2, it.p.mass / 3)); const vd = V(it.pv.x, it.pv.y, it.pv.z); if(vd.lengthSq() > .01){ vd.normalize(); deform(it, centre(it).addScaledVector(vd, it.r * .7), vd, (dv - 3) * .25); } }
       }
       it.pv = { x: lin.x, y: lin.y, z: lin.z };
       fastCheck(it.body, it, Math.hypot(lin.x, lin.y, lin.z));
@@ -345,12 +348,13 @@ export function makePhysics(ctx){
   const ui = document.createElement('div'); ui.id = 'hallPhysUI'; ui.hidden = true; hallEl.append(ui);
   const btn = document.createElement('button'); btn.id = 'hallPhysBtn'; btn.hidden = true; btn.textContent = 'Put down'; hallEl.append(btn);
   btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); putDown(); });
+  addEventListener('pointerup', () => { if(!touch) release(); }); addEventListener('blur', () => release()); // (let go of the button: the lighter, extinguisher or blower stops)
   document.addEventListener('pointerlockchange', () => refreshUI()); // (the gun's hint changes with it)
   function refreshUI(){
     ui.hidden = !held; btn.hidden = !(held && touch);
     if(!held) return;
     if(held.tool){
-      const t = TOOLS[held.tool], use = t.kind === 'gun' ? (ctx.locked && !ctx.locked() ? 'aim (then click to fire)' : 'fire') : t.kind === 'throw' ? 'throw it' : 'swing';
+      const t = TOOLS[held.tool], use = t.kind === 'ignite' ? 'hold to light' : t.kind === 'spray' ? 'hold to spray' : t.kind === 'blow' ? 'hold to blow' : t.kind === 'gun' ? (ctx.locked && !ctx.locked() ? 'aim (then click to fire)' : 'fire') : t.kind === 'throw' ? 'throw it' : 'swing';
       ui.textContent = touch ? `${t.name} · tap to ${use}` : `${t.name} · click to ${use}${t.kind === 'throw' ? '' : ' · right click or G to throw it'} · Q to put it ${t.kind === 'throw' ? 'back' : 'down'}`;
       btn.textContent = t.kind === 'throw' ? 'Put it back' : 'Drop it'; return;
     }
@@ -362,6 +366,7 @@ export function makePhysics(ctx){
     if(handsFull()){ say('Your hands are full.', 1800); return true; }
     try{ await start(); }catch(e){ return false; }
     if(held || it.gone) return true;
+    if(/^computer_keyboard/.test(it.p.m) && !it.fire){ wieldKeyboard(it); return true; }
     detach(it);
     const b = it.body; b.setBodyType(R.RigidBodyType.KinematicPositionBased, true);
     held = { it, q: new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -player.heading).multiply(rotQ(it).clone()), dist: .55 + Math.min(.6, it.r), pos: V().copy(b.translation()), prev: V().copy(b.translation()), vel: V() };
@@ -427,7 +432,8 @@ export function makePhysics(ctx){
     meterT = 1.2; meter.hidden = false; meterBar.style.width = Math.round(e / EFFORT_MAX * 100) + '%';
     meterText.textContent = e > 3.6 ? 'Harder!' : e > 2.2 ? 'Faster!' : touch ? 'Tap fast!' : 'Click fast!';
     if(Math.hypot(lv.x, lv.z) > 2.2 || (!it.p.flip && tilt > .4 && it.p.mass > 100)) return; // (already going: no need to keep pushing it)
-    const j = PUSH * Math.sqrt(m) * e * e, h = V(dir.x, 0, dir.z).normalize(), up = it.p.flip ? .8 : slides(it) ? 0 : .05;
+    const j = PUSH * (m > 150 ? 1 : 1.6) * Math.sqrt(m) * e * e, // (a bit easier for all but the vending machine)
+      h = V(dir.x, 0, dir.z).normalize(), up = it.p.flip ? .8 : slides(it) ? 0 : .05;
     it.body.applyImpulseAtPoint({ x: h.x * j, y: j * up, z: h.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now();
     it.thrownFrom = V(player.x, 0, player.z);
     noise(.12, 300 + 2000 / m, 150, Math.min(.25, .08 + e * .03), 1.4);
@@ -465,6 +471,11 @@ export function makePhysics(ctx){
     axe: { name: 'Fire axe', the: 'the axe', kind: 'swing', len: .8, mass: 2.4, speed: 13, eff: 3, swing: .32, harm: 2.6, chop: true },
     blunderbuss: { name: 'Blunderbuss', the: 'the blunderbuss', kind: 'gun', len: .9, mass: 4, reload: 1, shot: 16, spread: .07, push: 9, harm: 45, blast: 1.6 },
     grenade: { name: 'Grenade', the: 'the grenade', kind: 'throw', len: .1, mass: .45, fuse: 2.6, radius: 4.5 },
+    sledgehammer: { name: 'Sledgehammer', the: 'the sledgehammer', kind: 'swing', len: .92, mass: 6, speed: 11, eff: 6, swing: .46, harm: 3.4, wall: 3 },
+    keyboard: { name: 'Keyboard', the: 'the keyboard', kind: 'swing', len: .45, mass: 1, speed: 14, eff: 1, swing: .26, harm: .8, uses: 4 },
+    lighter: { name: 'Lighter', the: 'the lighter', kind: 'ignite', len: .07, mass: .05 },
+    extinguisher: { name: 'Fire extinguisher', the: 'the fire extinguisher', kind: 'spray', len: .55, mass: 6 },
+    blower: { name: 'Leaf blower', the: 'the leaf blower', kind: 'blow', len: .85, mass: 4 },
   };
   const tool = () => held && held.tool ? TOOLS[held.tool] : null;
   const toolG = {};  // their models (one of each), along +y from the handle, made the first time
@@ -489,6 +500,19 @@ export function makePhysics(ctx){
       add(new THREE.BoxGeometry(.04, .38, .035), wood, 0, .45, .022);
       add(new THREE.BoxGeometry(.02, .05, .03), std('#2a2a2a', .5, .6), 0, .33, -.03);
       add(new THREE.TorusGeometry(.016, .003, 6, 12), std('#2a2a2a', .5, .6), 0, .28, -.035).rotation.y = Math.PI / 2;
+    }else if(kind === 'sledgehammer'){
+      lathe([[0, 0], [.019, 0], [.016, .03], [.015, .78], [0, .78]], std('#c49a5c', .6));
+      add(new THREE.BoxGeometry(.2, .1, .1), std('#3b3f45', .45, .3), 0, .83, 0); add(new THREE.BoxGeometry(.21, .02, .102), std('#6c7178', .4, .3), 0, .79, 0);
+    }else if(kind === 'lighter'){
+      add(new THREE.BoxGeometry(.024, .055, .012), std('#d8352b', .4), 0, .0275, 0); add(new THREE.BoxGeometry(.024, .014, .012), std('#c9ccd0', .3, .4), 0, .062, 0);
+    }else if(kind === 'extinguisher'){
+      lathe([[0, 0], [.07, 0], [.075, .02], [.075, .4], [.06, .45], [.025, .47], [0, .47]], std('#c4161c', .35));
+      add(new THREE.CylinderGeometry(.012, .012, .06, 8), std('#2a2a2a', .5), 0, .5, 0); add(new THREE.BoxGeometry(.04, .01, .1), std('#2a2a2a', .5), 0, .53, -.03);
+      const hose = add(new THREE.CylinderGeometry(.01, .014, .1, 8), std('#1a1a1a', .6), 0, .58, 0);
+      add(new THREE.BoxGeometry(.11, .07, .004), std('#f4f2ea', .7), 0, .25, .076);
+    }else if(kind === 'blower'){
+      add(new THREE.BoxGeometry(.16, .2, .18), std('#e07a1f', .5), 0, .1, 0); add(new THREE.BoxGeometry(.03, .1, .03), std('#222', .6), 0, .24, -.06);
+      lathe([[0, .18], [.04, .18], [.035, .5], [.04, .85], [0, .85]], std('#e07a1f', .5), 12);
     }else if(kind === 'grenade'){
       lathe([[0, 0], [.022, .004], [.032, .025], [.034, .045], [.031, .068], [.02, .084], [0, .088]], std('#55652b', .8));
       for(const y of [.02, .045, .068]) add(new THREE.TorusGeometry(.0325, .0025, 4, 16), std('#3f4b1f', .8), 0, y, 0).rotation.x = Math.PI / 2;
@@ -510,17 +534,24 @@ export function makePhysics(ctx){
     swing = null; swingQueued = false; reloadT = 0;
     if(ctx.lockMouse) ctx.lockMouse(); // (these are best with the mouse steering: shooter-style)
     const t = TOOLS[kind];
-    say(t.kind === 'gun' ? (touch ? 'Tap to fire: it shoots straight ahead.' : 'Click to fire: it shoots where the dot is. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
+    say(t.kind === 'ignite' ? (touch ? 'Tap and hold near something to set light to it.' : 'Hold the button down, near something, to set light to it.') : t.kind === 'spray' ? 'Hold the button down to spray. Aim at the fire.' : t.kind === 'blow' ? 'Hold the button down to blow.' : t.kind === 'gun' ? (touch ? 'Tap to fire: it shoots straight ahead.' : 'Click to fire: it shoots where the dot is. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
     return true;
   }
   const takeBat = () => takeTool('bat');
   function park(ly){ ly.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); ly.body.setTranslation({ x: 0, y: -20, z: 0 }, true); const g = model(ly.tool); if(g.parent === office.root) office.root.remove(g); }
   function dropTool(vel){ // put down, or thrown: a body of its own (one of each)
-    const kind = held.tool, t = TOOLS[kind], g = model(kind);
-    held = null; refreshUI(); swing = null; swingQueued = false;
+    const kind = held.tool, g = model(kind);
+    if(kind === 'keyboard') return dropKeyboard(vel);
+    held = null; refreshUI(); swing = null; swingQueued = false; release();
     const at = camera.localToWorld(V(.18, -.25, -.5));
     fx.remove(g);
     if(!live) return;
+    const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), camera.getWorldDirection(V()).add(V(0, .3, 0)).normalize());
+    placeTool(kind, at, q, vel);
+  }
+  function placeTool(kind, at, q, vel){
+    const t = TOOLS[kind], g = model(kind);
+    if(held && held.tool === kind) return; // (you've already got it)
     let ly = lying[kind];
     if(!ly){
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setAngularDamping(.3));
@@ -529,7 +560,6 @@ export function makePhysics(ctx){
       ly = lying[kind] = { tool: kind, body, out: true, seats: [], r: t.len / 2, p: { m: kind, name: t.the, mass: t.mass, box: new THREE.Box3(V(-r, 0, -r), V(r, t.len, r)), holder: g, ranges: [] } };
       byHandle.set(c.handle, ly);
     }else{ ly.body.setBodyType(R.RigidBodyType.Dynamic, true); ly.body.setTranslation({ x: at.x, y: at.y, z: at.z }, true); }
-    const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), camera.getWorldDirection(V()).add(V(0, .3, 0)).normalize());
     ly.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     ly.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); if(vel.length() > 5){ ly.body.enableCcd(true); ly.ccd = true; }
     ly.body.setAngvel({ x: vel.length() * (kind === 'axe' ? 2.2 : 1.5), y: 0, z: 0 }, true); // (the axe goes end over end)
@@ -541,6 +571,31 @@ export function makePhysics(ctx){
     if(ctx.lockMouse) ctx.lockMouse();
     return true;
   }
+  // a keyboard: pick one up and it's a weapon (held by one end). It lasts a few hits, shedding keys, then falls apart
+  function wieldKeyboard(it){
+    detach(it); it.wielded = true; it.uses ??= TOOLS.keyboard.uses;
+    it.body.setBodyType(R.RigidBodyType.KinematicPositionBased, true); it.body.setTranslation({ x: 0, y: -20, z: 0 }, true);
+    const b = it.p.box, hd = it.p.holder, pivot = new THREE.Group();
+    hd.position.set((b.min.y + b.max.y) / 2, -b.min.x, -(b.min.z + b.max.z) / 2); hd.rotation.set(0, 0, Math.PI / 2); hd.quaternion.setFromEuler(hd.rotation);
+    pivot.add(hd); toolG.keyboard = pivot; TOOLS.keyboard.len = b.max.x - b.min.x;
+    held = { tool: 'keyboard', it }; fx.add(pivot); refreshUI(); noise(.06, 900, 500, .12, 2);
+  }
+  function dropKeyboard(vel){
+    const it = held.it, pivot = toolG.keyboard, hd = it.p.holder;
+    held = null; refreshUI(); swing = null; swingQueued = false; release();
+    pivot.updateMatrixWorld(true); const pos = hd.getWorldPosition(V()), q = hd.getWorldQuaternion(new THREE.Quaternion());
+    fx.remove(pivot); delete toolG.keyboard; office.root.add(hd); hd.position.copy(pos); hd.quaternion.copy(q);
+    it.wielded = false;
+    it.body.setBodyType(R.RigidBodyType.Dynamic, true); it.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true); it.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    it.body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true); it.kicked = performance.now(); it.dirty = true;
+    return it;
+  }
+  function wearKeyboard(){
+    if(!held || held.tool !== 'keyboard') return;
+    const it = held.it; it.uses--; keyCaps(it, 4, _tip.clone()); bill(8);
+    if(it.uses > 0) return;
+    dropKeyboard(V(0, 1, 0)); it.hp = 0; it.breaking = true; shatter(it, null); say('The keyboard\'s had it.', 1600);
+  }
   function useTool(ray){
     const t = tool(); if(!t) return;
     if(t.kind === 'swing') startSwing();
@@ -549,6 +604,7 @@ export function makePhysics(ctx){
       fire(new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())));
     }
     else if(t.kind === 'throw') throwGrenade(ray.direction.clone());
+    else { pressing = true; if(touch) pressT = .9; if(t.kind === 'ignite') noise(.05, 3000, 1500, .1, 3); } // (hold the button down: the lighter, the extinguisher, the blower)
   }
   // its pose in your hands, in the camera's frame: th sweeps right (+) to left (-), el lifts it
   const _d = V(), _h = V();
@@ -579,6 +635,8 @@ export function makePhysics(ctx){
       return;
     }
     if(t.kind === 'throw'){ toolPose(.15, 1.35 + Math.sin(now / 500) * .03, V(.22, -.24, -.36)); return; }
+    if(t.kind === 'ignite'){ toolPose(-.1, 1.4 + Math.sin(now / 500) * .02, V(.13, -.15, -.32)); return; } // (held up, in view, so you can see it light)
+    if(t.kind === 'spray' || t.kind === 'blow'){ const sh = pressing ? Math.sin(now / 25) * .006 : 0; toolPose(-.1, .05 + sh, V(.2 + sh, -.3, -.3)); return; } // (held out in front, pointing where you look; it shakes while it's going)
     if(!swing){ toolPose(.6 + Math.sin(now / 700) * .02, .9, V(.25, -.33, -.4)); return; }
     // (in little steps, so a slow frame doesn't swing straight past things)
     const end = swing.t + dt;
@@ -600,9 +658,18 @@ export function makePhysics(ctx){
     const sweep = _tip.clone().sub(prevTip), dir = sweep.lengthSq() > 1e-8 ? sweep.normalize() : dw.clone();
     const vel = dir.clone().multiplyScalar(t.speed); vel.y += 2;
     const found = []; // (the world can't be changed while it's being asked: hit them after)
-    world.intersectionsWithShape(mid, { x: q.x, y: q.y, z: q.z, w: q.w }, new R.Capsule(t.len * .22, .06), c => { found.push(byHandle.get(c.handle) || null); return true; }, undefined, undefined, undefined, playerBody);
+    world.intersectionsWithShape(mid, { x: q.x, y: q.y, z: q.z, w: q.w }, new R.Capsule(t.len * .22, .06), c => { found.push(byHandle.get(c.handle) || panelBy.get(c.handle) || null); return true; }, undefined, undefined, undefined, playerBody);
+    if(found.length && held.tool === 'keyboard' && !swing.used){ swing.used = true; setTimeout(wearKeyboard, 0); } // (a keyboard only lasts so long)
+    if(!swing.fx){ // (the cooler, the fuse box: close enough to the swing and it's hit, wall or no wall)
+      const f = fixtures.find(f => !f.broken && (f.at.distanceTo(_tip) < f.r + .14 || f.at.distanceTo(mid) < f.r + .1));
+      if(f){ swing.fx = true; noise(.12, 700, 250, .35, 2); blip(200, 90, .1, .12); hitFixtures(f.at, .05, t.harm * .7); }
+    }
     const from = V(player.x, 0, player.z), eyeTo = _tip.clone().sub(camera.getWorldPosition(V())).normalize();
     for(const it of found){
+      if(it && it.panel){ // the plasterboard wall: the sledgehammer goes through it; anything else just knocks lumps out of it
+        if(!swing.hit.has(it)){ swing.hit.add(it); noise(.15, 400, 150, .4, 1.5); blip(t.wall ? 90 : 150, 60, .15, .15); hitPanel(it, t.wall || (t.chop ? .6 : .2), dir); if(t.wall) shake(.05, .2); }
+        continue;
+      }
       if(!it){ // the walls, the fixed things: a thud (and a dent, if it dents)
         if(!swing.wall){ swing.wall = true; noise(.12, t.chop ? 900 : 500, 200, .35, 2); blip(t.chop ? 260 : 160, 90, .1, .12); }
         if(!swing.dented && dentAt(_tip, eyeTo, t.chop ? 1.5 : 1)) swing.dented = true;
@@ -618,6 +685,7 @@ export function makePhysics(ctx){
       thwack(it, j / m); if(j > 25) smashGlass(it);
       if(t.chop){ noise(.1, 1800, 700, .3, 2); sparks(_tip, 4); } // (a chop: a crack of splitting)
       dentAt(_tip, eyeTo, t.chop ? 1.5 : 1, it);
+      deform(it, _tip, dir, j / (10 + it.p.mass) * (t.chop ? 1.5 : 1));
       hurt(it, j * t.harm, dir);
     }
     // the cups and things on the desks and shelves (hallgame.js knocks them over itself), and the books
@@ -632,7 +700,7 @@ export function makePhysics(ctx){
     if(!holes){ holes = new THREE.InstancedMesh(new THREE.CircleGeometry(.013, 7), new THREE.MeshBasicMaterial({ color: '#141210', transparent: true, opacity: .85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), HOLES); holes.count = 0; holes.frustumCulled = false; fx.add(holes); }
     const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), n);
     holes.setMatrixAt(holeN % HOLES, new THREE.Matrix4().compose(at.clone().addScaledVector(n, .003), q, V(1, 1, 1).multiplyScalar(.7 + Math.random() * .6)));
-    holeN++; holes.count = Math.min(HOLES, holeN); holes.instanceMatrix.needsUpdate = true;
+    holeN++; holes.count = Math.min(HOLES, holeN); holes.instanceMatrix.needsUpdate = true; bill(15);
   }
   let tracer = null, tracerT = 0;
   function tracers(pairs){
@@ -658,10 +726,14 @@ export function makePhysics(ctx){
       const dist = h ? (h.timeOfImpact ?? h.toi) : 30, at = eye.clone().addScaledVector(d, dist);
       pairs.push([muzzle, at]);
       if(!h) continue;
+      const pn = panelBy.get(h.collider.handle); if(pn){ hitPanel(pn, .35, d); hole(at, V(h.normal.x, h.normal.y, h.normal.z)); continue; } // (the plaster wall: it holds, for a few shots)
       const it = byHandle.get(h.collider.handle), vel = d.clone().multiplyScalar(9);
       if(gm && gm.knockNear) gm.knockNear(at, .3, vel, from);
       booksThisSwing = 0; knockBooks(at, .2, vel);
-      if(!it){ hole(at, V(h.normal.x, h.normal.y, h.normal.z)); dentAt(at, d, .5); puff(at, 1, .03, .6); continue; }
+      if(!it){
+        if(h.normal.y < -.8 && at.y > 2.1){ ceilingHit(at); continue; } // (the ceiling: tiles down, lights out)
+        hole(at, V(h.normal.x, h.normal.y, h.normal.z)); dentAt(at, d, .5); puff(at, 1, .03, .6); hitFixtures(at, .1, .4); continue;
+      }
       if(it.gone) continue;
       if(!hits.has(it)) hits.set(it, { n: 0, at, d }); hits.get(it).n++;
       if(!it.tool) detach(it);
@@ -671,7 +743,7 @@ export function makePhysics(ctx){
     for(const [it, { n, at, d }] of hits){
       if(it.tool) continue;
       thwack(it, n * t.push / it.p.mass); smashGlass(it);
-      dentAt(at, d, Math.min(2, .5 * n), it);
+      dentAt(at, d, Math.min(2, .5 * n), it); deform(it, at, d, .35 * n);
       hurt(it, t.harm * n * Math.min(1, 6 / Math.max(1, at.distanceTo(eye))), d);
     }
     // right up close, the blast itself shoves everything in front of the muzzle
@@ -713,7 +785,7 @@ export function makePhysics(ctx){
     const near = Math.hypot(player.x - at.x, player.z - at.z);
     shake(.3 * Math.max(.2, 1 - near / 12), .7); flashScreen(Math.max(0, 1 - near / 10));
     noise(1.6, 420, 35, .9, .6); blip(70, 28, .7, .4); setTimeout(() => noise(1.1, 2600, 300, .3, 1), 90); setTimeout(() => noise(.6, 5000, 2500, .12, 2), 300);
-    fireball(at, 1.6, .35); puff(at, 12, .5, 3); sparks(at, 40); scorch(at);
+    fireball(at, 1.6, .35); puff(at, 12, .5, 3); sparks(at, 40); scorch(at); smokeLevel += .25;
     // everything nearby: blown away from it (the nearer, the harder; the lighter, the faster), hurt, its glass gone
     for(const it of items.slice()){
       if(!it.body || it.gone) continue;
@@ -725,7 +797,7 @@ export function makePhysics(ctx){
       const dv = Math.min(20, 28 * f / Math.pow(m, .3));
       it.body.applyImpulseAtPoint({ x: dir.x * dv * m, y: dir.y * dv * m, z: dir.z * dv * m }, { x: c.x, y: c.y + .15, z: c.z }, true); it.kicked = performance.now(); it.thrownFrom = from;
       if(f > .2) smashGlass(it);
-      breakIt(it, 10 * f);
+      breakIt(it, 10 * f); deform(it, c.clone().addScaledVector(dir, -it.r * .6), dir, 2.5 * f);
       hurt(it, 600 * f, dir);
     }
     for(const ly of Object.values(lying)) if(ly.body && ly.body.bodyType() === R.RigidBodyType.Dynamic){ const t = ly.body.translation(), d = Math.hypot(t.x - at.x, t.y - at.y, t.z - at.z); if(d < R0){ const f = 1 - d / R0; ly.body.applyImpulse({ x: (t.x - at.x) / (d + .1) * 12 * f, y: 10 * f, z: (t.z - at.z) / (d + .1) * 12 * f }, true); } }
@@ -734,12 +806,26 @@ export function makePhysics(ctx){
     if(shelfBooks){ let n = 0; for(const b of shelfBooks.userData.books){ if(b.off || n >= (touch ? 15 : 45)) continue; const d = Math.hypot(b.x - at.x, b.y - at.y, b.z - at.z); if(d < 2.4){ const v = V(b.x - at.x, b.y - at.y + .5, b.z - at.z).normalize().multiplyScalar(9 * (1 - d / 2.4) + 1); if(bookOff(b, v)) n++; } } }
     const gm = game(); if(gm && gm.knockNear) gm.knockNear(at, 3, V(0, 4, 0), from);
     for(const m of dentables()){ const box = new THREE.Box3().setFromObject(m), p = box.clampPoint(at, V()), d = p.distanceTo(at); if(d < 2.5) dent(m, p, p.clone().sub(at).normalize(), 2.2 * (1 - d / 2.5), .35); }
+    // it sets things alight, knocks holes in the plaster wall, the cooler and the fuse box, and brings bits of the ceiling down
+    for(const it of items){ if(!it.body || it.gone || it.fire) continue; const d = centre(it).distanceTo(at); if(d < 1.6 && flamOf(it.p) > .4 && Math.random() < .7){ it.heat = 1; ignite(it); } }
+    if(office.breakWall) for(const pn of office.breakWall.panels){ if(pn.gone) continue; const d = Math.hypot(pn.x - at.x, pn.y - at.y, pn.z - at.z); if(d < 2.4) hitPanel(pn, d < 1.3 ? 9 : 1.5, V(pn.x - at.x, 0, pn.z - at.z).normalize()); }
+    hitFixtures(at, 2.5, 3);
+    const ceil = office.wallH || 2.7;
+    if(ceil - at.y < 3.2){ for(let i = 0; i < 4; i++) dropTile(V(at.x + (Math.random() - .5) * 2.4, ceil, at.z + (Math.random() - .5) * 2.4)); office.fixtures.forEach(([x, z], i) => { if(Math.hypot(x - at.x, z - at.z) < 2.2) popLight(i); }); }
+    bill(250);
   }
 
   /* ---------- effects: fireballs, smoke, scorch marks, the screen shaking and flashing ---------- */
   const fxL = []; // { m, t, life, kind, grow, rise }
   // (soft round sprites, always facing you: a glow for fire, a puff for smoke)
   const softTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+  // a flame: a soft teardrop, white-hot at the bottom, orange, then red at the edges
+  const flameTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
+    const drop = (w, h, col, blur) => { x.save(); x.filter = `blur(${blur}px)`; x.fillStyle = col; x.beginPath(); x.moveTo(32, 128 - 10 - h); x.bezierCurveTo(32 + w * .35, 128 - 10 - h * .6, 32 + w, 128 - 10 - h * .35, 32 + w * .85, 128 - 10 - w * .5); x.arc(32, 128 - 10 - w * .85, w * .85, 0, Math.PI); x.bezierCurveTo(32 - w, 128 - 10 - h * .35, 32 - w * .35, 128 - 10 - h * .6, 32, 128 - 10 - h); x.fill(); x.restore(); };
+    drop(22, 104, 'rgba(200,40,10,.55)', 6); drop(17, 84, 'rgba(255,120,20,.85)', 4); drop(11, 56, 'rgba(255,200,60,1)', 3); drop(6, 30, 'rgba(255,250,220,1)', 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
   function fireball(at, size, life){ const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#ffb347', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); m.position.copy(at); m.scale.setScalar(size * .3); fx.add(m); fxL.push({ m, t: 0, life, kind: 'fire', size: size * 2 }); }
   function puff(at, n, size, life){
     for(let i = 0; i < n; i++){
@@ -750,10 +836,10 @@ export function makePhysics(ctx){
     while(fxL.length > 90){ const o = fxL.shift(); fx.remove(o.m); o.m.material.dispose(); }
   }
   let scorchTex = null; const scorches = [];
-  function scorch(at){
+  function scorch(at, size = 1.8){
     if(at.y > .7) return;
     if(!scorchTex){ const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(10,8,6,.9)'); gr.addColorStop(.55, 'rgba(20,16,12,.55)'); gr.addColorStop(1, 'rgba(20,16,12,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128); scorchTex = new THREE.CanvasTexture(c); }
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
     m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * 6; m.position.set(at.x, .006, at.z); fx.add(m); scorches.push(m);
     while(scorches.length > 8) fx.remove(scorches.shift());
   }
@@ -766,6 +852,7 @@ export function makePhysics(ctx){
       const o = fxL[i]; o.t += dt; const k = o.t / o.life;
       if(k >= 1){ fx.remove(o.m); o.m.material.dispose(); fxL.splice(i, 1); continue; }
       if(o.kind === 'fire'){ o.m.scale.setScalar(o.size * (.3 + .7 * Math.sqrt(k))); o.m.material.opacity = 1 - k; o.m.material.color.setHSL(.1 - k * .08, 1, .62 - k * .3); }
+      else if(o.kind === 'foam'){ if(!o.noGrav) o.v.y -= 4 * dt; o.m.position.addScaledVector(o.v, dt); if(o.m.position.y < .02){ o.m.position.y = .02; o.v.multiplyScalar(.3); } o.m.scale.setScalar(o.size * (.2 + .8 * Math.sqrt(k))); o.m.material.opacity = .8 * (1 - k); }
       else { o.m.scale.setScalar(o.size * (.5 + 1.2 * k)); o.m.material.opacity = .5 * (1 - k) * Math.min(1, k * 8); o.m.position.addScaledVector(o.drift, dt); }
     }
     if(tracer && tracer.visible){ tracerT -= dt; if(tracerT <= 0) tracer.visible = false; }
@@ -810,7 +897,7 @@ export function makePhysics(ctx){
       m.position.set((b.min.x + b.max.x) / 2, b.min.y + (b.max.y - b.min.y) * .6, b.max.z + .004); m.userData.crack = true; it.p.holder.add(m);
       noise(.3, 5200, 2600, .3, 1.4); setTimeout(() => noise(.15, 7000, 4000, .15, 2), 40);
       sparks(it.p.holder.localToWorld(m.position.clone()), 14);
-      it.p.broken = true;
+      it.p.broken = true; bill(90); if(++brokenScreens === 5) setTimeout(powerTrip, 600); // (enough broken screens and the power goes)
       return;
     }
     if(/^computer_keyboard/.test(n) && (it.keys || 0) < 3){ it.keys = (it.keys || 0) + 1; keyCaps(it, 5 + Math.round(Math.min(5, how))); }
@@ -821,6 +908,7 @@ export function makePhysics(ctx){
     hd.traverse(o => { if(o.isMesh && o.userData.glass) glass.push(o); if(o.isMesh && o.userData.loot) loot.push(o); });
     if(!glass.length) return;
     hd.updateWorldMatrix(true, true);
+    bill(/^vending/.test(it.p.m) ? 450 : 150); setTimeout(() => reveal(it), 250); // (what's inside falls out)
     for(const gm of glass){
       if(!gm.geometry.boundingBox) gm.geometry.computeBoundingBox();
       const b = gm.geometry.boundingBox;
@@ -858,8 +946,8 @@ export function makePhysics(ctx){
     for(let i = 0; i < n; i++){ const s = new THREE.Mesh(new THREE.BoxGeometry(.008, .008, .008), sparkMat); s.position.copy(at); fx.add(s); sparksL.push({ m: s, v: V((Math.random() - .5) * 3, Math.random() * 2.5, (Math.random() - .5) * 3), life: .4 + Math.random() * .4 }); }
   }
   const capMat = new THREE.MeshStandardMaterial({ color: '#d8d6cf', roughness: .7 }), capGeo = new THREE.BoxGeometry(.016, .008, .016);
-  function keyCaps(it, n){
-    const t = it.body.translation();
+  function keyCaps(it, n, at){
+    const t = at || it.body.translation();
     for(let i = 0; i < n; i++){
       const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(t.x + (Math.random() - .5) * .3, t.y + .05, t.z + (Math.random() - .5) * .1).setLinvel((Math.random() - .5) * 2, 1 + Math.random() * 2, (Math.random() - .5) * 2).setAngvel({ x: Math.random() * 20, y: Math.random() * 20, z: Math.random() * 20 }));
       world.createCollider(R.ColliderDesc.cuboid(.008, .004, .008).setMass(.004).setRestitution(.3).setFriction(.6), b);
@@ -879,11 +967,11 @@ export function makePhysics(ctx){
     for(const m of dentables()){
       if(it){ let a = m; while(a && a !== it.p.holder) a = a.parent; if(!a) continue; }
       if(!_db.setFromObject(m).expandByScalar(.12).containsPoint(at)) continue;
-      dent(m, _db.clampPoint(at, V()), dir, k); done = true;
+      dent(m, _db.clampPoint(at, V()), dir, k); done = true; if((m.userData.dents = (m.userData.dents || 0) + 1) <= 10) bill(60);
     }
     return done;
   }
-  function dent(mesh, at, dir, k, R0 = .16){
+  function dent(mesh, at, dir, k, R0 = .16, quiet = false, cap = .1){
     let g = mesh.geometry;
     if(!g.userData.dentOwn){ g = mesh.geometry = g.clone(); g.userData.dentOwn = true; g.userData.orig = g.attributes.position.array.slice(); }
     mesh.updateWorldMatrix(true, false);
@@ -893,18 +981,27 @@ export function makePhysics(ctx){
       v.fromBufferAttribute(a, i); const dist = v.distanceTo(p); if(dist > R0) continue;
       const f = Math.pow(1 - dist / R0, 2) * depth; v.addScaledVector(d, f);
       const ox = o[i * 3], oy = o[i * 3 + 1], oz = o[i * 3 + 2], off = Math.hypot(v.x - ox, v.y - oy, v.z - oz);
-      if(off > .1){ const s = .1 / off; v.set(ox + (v.x - ox) * s, oy + (v.y - oy) * s, oz + (v.z - oz) * s); }
+      if(off > cap){ const s = cap / off; v.set(ox + (v.x - ox) * s, oy + (v.y - oy) * s, oz + (v.z - oz) * s); }
       a.setXYZ(i, v.x, v.y, v.z);
     }
     a.needsUpdate = true; g.computeVertexNormals();
-    noise(.2, 900, 300, .35, 1.5); blip(140, 80, .15, .12);
+    if(!quiet){ noise(.2, 900, 300, .35, 1.5); blip(140, 80, .15, .12); }
+  }
+
+  // a thing takes a knock: it buckles where it was hit (its own shape, pushed in), well before it breaks
+  function deform(it, at, dir, k){
+    if(!it.p.holder || it.gone || FRAGILE.test(it.p.m) || k < .15) return;
+    const size = it.p.box.getSize(V()).length(), R0 = Math.min(.4, .1 + size * .18), cap = Math.min(.1, size * .12);
+    it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && !o.userData.glass && !o.userData.flame && !o.isSprite) dent(o, at, dir, Math.min(2.5, k) * Math.min(1, size), R0, true, cap); });
+    it.dents = (it.dents || 0) + 1; if(it.dents <= 8) bill(it.p.price ? priceOf(it.p) * .04 : 10);
   }
 
   /* ---------- breaking apart: everything has so much it can take (hp, by its weight), then it's in pieces ---------- */
-  function hurt(it, dmg, dir){
+  function hurt(it, dmg, dir, byFire){
     if(it.p.noBreak || it.tool || it.gone || it.p.mass < .25) return;
     it.hp -= dmg;
-    if(it.hp <= 0) setTimeout(() => shatter(it, dir), 0); // (after the step: not while the world's busy)
+    const frac = Math.min(1, 1 - Math.max(0, it.hp) / (it.hpMax || 1)); if(frac > (it.billed || 0)){ bill(priceOf(it.p) * .7 * (frac - (it.billed || 0))); it.billed = frac; } // (the bill goes up as it gets worse)
+    if(it.hp <= 0 && !it.fire && !it.breaking){ it.breaking = true; setTimeout(() => shatter(it, dir), 0); } // (after the step: not while the world's busy. Burning things crumble instead)
   }
   function shatter(it, dir){
     if(it.gone || !live) return;
@@ -931,17 +1028,38 @@ export function makePhysics(ctx){
       }
     });
     if(!tris.length) return;
-    // group the triangles into a few lumps (k-means on where they are)
-    const k = Math.max(2, Math.min(touch ? 4 : 6, Math.round(2 + Math.pow(it.p.mass, .35))));
-    let ctrs = []; for(let i = 0; i < k; i++) ctrs.push(tris[Math.floor(Math.random() * tris.length)].ctr.clone().add(V((Math.random() - .5) * .01, (Math.random() - .5) * .01, (Math.random() - .5) * .01)));
-    for(let iter = 0; iter < 5; iter++){
-      const sums = ctrs.map(() => [V(), 0]);
-      for(const t of tris){ let b = 0, bd = 1e9; ctrs.forEach((c, i) => { const d = c.distanceToSquared(t.ctr); if(d < bd){ bd = d; b = i; } }); t.k = b; sums[b][0].add(t.ctr); sums[b][1]++; }
-      ctrs = ctrs.map((c, i) => sums[i][1] ? sums[i][0].divideScalar(sums[i][1]) : c);
+    // break it along its lines: the screen off the back of a monitor, a chair's seat off its base, a desk's top off its legs.
+    // (each cut: an axis, and where along the thing's box, 0 to 1.) Mugs and glasses just smash: lumps wherever.
+    const b = it.p.box, n = it.p.m, size = b.getSize(V());
+    let cuts;
+    if(/^computer_monitor/.test(n)) cuts = [['z', .5]];
+    else if(/^computer_tower|^horizontal|^printer/.test(n)) cuts = [['x', .82]];
+    else if(/^computer_keyboard/.test(n)) cuts = [['x', .5]];
+    else if(/^office_chair|^kitchen_chair/.test(n)) cuts = [['y', .5]];
+    else if(/^desk1|table/.test(n)) cuts = [['y', .9], ['x', .5]];
+    else if(/^couch|^armchair/.test(n)) cuts = [['y', .45], ['z', .3]];
+    else if(/^file_cabinet|^book_case|^vending/.test(n)) cuts = [['y', .34], ['y', .67]];
+    else if(/^plant/.test(n)) cuts = [['y', .4]];
+    else if(!FRAGILE.test(n)){ const ax = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z'; cuts = [[ax, .5]]; }
+    if(cuts){
+      for(const t of tris){ let k = 0; cuts.forEach(([ax, at], i) => { if(t.ctr[ax] > b.min[ax] + (b.max[ax] - b.min[ax]) * at) k |= 1 << i; }); t.k = k; }
+    }else{ // (k-means on where the triangles are)
+      const k = touch ? 4 : 6;
+      let ctrs = []; for(let i = 0; i < k; i++) ctrs.push(tris[Math.floor(Math.random() * tris.length)].ctr.clone());
+      for(let iter = 0; iter < 5; iter++){
+        const sums = ctrs.map(() => [V(), 0]);
+        for(const t of tris){ let bk = 0, bd = 1e9; ctrs.forEach((c, i) => { const d = c.distanceToSquared(t.ctr); if(d < bd){ bd = d; bk = i; } }); t.k = bk; sums[bk][0].add(t.ctr); sums[bk][1]++; }
+        ctrs = ctrs.map((c, i) => sums[i][1] ? sums[i][0].divideScalar(sums[i][1]) : c);
+      }
     }
     const t0 = it.body.translation(), lv = it.body.linvel(), bodyQ = rotQ(it).clone(), bodyP = V(t0.x, t0.y, t0.z), mid = centre(it);
-    const lumps = ctrs.map((c, i) => tris.filter(t => t.k === i)).filter(l => l.length);
-    // the thing itself goes
+    const lumps = [...new Set(tris.map(t => t.k))].map(k => tris.filter(t => t.k === k)).filter(l => l.length);
+    // the thing itself goes (and the rest of its price on the bill; anything hidden in it falls out)
+    bill(priceOf(it.p) * .3 + priceOf(it.p) * .7 * (1 - (it.billed || 0))); it.billed = 1;
+    if(/^computer_monitor/.test(it.p.m) && !it.p.broken && ++brokenScreens === 5) setTimeout(powerTrip, 600);
+    const wasBurning = !!it.fire, flam = flamOf(it.p);
+    if(it.fire) putOut(it, true);
+    reveal(it);
     gone(it);
     for(const lump of lumps){
       const box = new THREE.Box3(); for(const t of lump) for(const v of t.v) box.expandByPoint(v);
@@ -963,7 +1081,7 @@ export function makePhysics(ctx){
       const pit = { p, out: true, loose: true, seats: [], home: { pos: wpos.clone(), q: bodyQ.clone() }, hp: 1, piece: true };
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(wpos.x, wpos.y, wpos.z).setRotation({ x: bodyQ.x, y: bodyQ.y, z: bodyQ.z, w: bodyQ.w }).setAngularDamping(.6).setLinearDamping(.15));
       const out = wpos.clone().sub(mid).setY(0); if(out.lengthSq() > 1e-6) out.normalize();
-      const kick = 1 + 2 / (1 + mass);
+      const kick = .5 + 1 / (1 + mass); // (they come apart, rather than fly apart)
       body.setLinvel({ x: lv.x + out.x * kick + (dir ? dir.x * 1.5 : 0), y: lv.y + Math.random() * kick, z: lv.z + out.z * kick + (dir ? dir.z * 1.5 : 0) }, true);
       body.setAngvel({ x: (Math.random() - .5) * 6, y: (Math.random() - .5) * 6, z: (Math.random() - .5) * 6 }, true);
       // (pieces bump into everything but each other: lumps of the same thing start out overlapping, and a pile of them is slow)
@@ -972,6 +1090,7 @@ export function makePhysics(ctx){
       const col = world.createCollider(cdesc, body); byHandle.set(col.handle, pit);
       pit.body = body; pit.cols = [col]; pit.r = size.length() / 2; pit.mat = new THREE.Matrix4(); pit.inv = new THREE.Matrix4();
       items.push(pit); pieces.push(pit);
+      p.flam = flam; if(wasBurning && Math.random() < .6){ pit.heat = 1; ignite(pit); }
     }
     while(pieces.length > MAX_PIECES) gone(pieces.shift(), true);
     noise(.4, 1800, 300, .4, 1); setTimeout(() => noise(.3, 3500, 900, .25, 1.4), 60); blip(120, 50, .2, .15);
@@ -1033,7 +1152,7 @@ export function makePhysics(ctx){
     body.setAngvel({ x: (Math.random() - .5) * 10, y: (Math.random() - .5) * 10, z: (Math.random() - .5) * 10 }, true);
     const col = world.createCollider(R.ColliderDesc.cuboid(b.w / 2 * .9, b.h / 2 * .9, b.d / 2 * .9).setMass(mass).setFriction(.8).setRestitution(.05).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(15, mass * 60)), body);
     byHandle.set(col.handle, it); it.body = body; it.cols = [col]; it.r = Math.hypot(b.w, b.h, b.d) / 2; it.mat = new THREE.Matrix4(); it.inv = new THREE.Matrix4();
-    items.push(it); looseBooks.push(it);
+    items.push(it); looseBooks.push(it); bill(8);
     const now = performance.now(); if(now - bookSound > 70){ bookSound = now; noise(.08, 1200, 600, .12, 2); } // (one flutter for a few at once)
     return true;
   }
@@ -1087,6 +1206,365 @@ export function makePhysics(ctx){
     }
   }
 
+  /* ================= the wrecking: the damage bill, fire, sprinklers, electricity, the water cooler, the ceiling, the walls ================= */
+
+  /* ---------- the damage bill: what it'd all cost to put right ---------- */
+  const PRICES = [[/^computer_monitor/, 180], [/^computer_keyboard/, 25], [/^computer_mouse/, 15], [/^computer_tower|^horizontal/, 450], [/^office_chair/, 240], [/^desk1/, 380],
+    [/^couch/, 1200], [/^armchair/, 450], [/^beanbag/, 90], [/^file_cabinet/, 260], [/^book_case/, 180], [/^plant/, 60], [/^printer/, 320], [/^vending/, 3500], [/table/, 260],
+    [/^kitchen_chair/, 70], [/^bucket/, 12], [/^sign/, 25], [/^book$/, 12], [/^pen/, 2], [/^paper/, 1], [/^(mug|glass)/, 6], [/^desk_phone/, 60], [/desklamp/, 45], [/^(piece|tile)$/, 0]];
+  function priceOf(p){ if(p.price == null) p.price = (PRICES.find(([r]) => r.test(p.m)) || [0, 20])[1]; return p.price; }
+  let billTotal = 0, billBest = 0, billPop = 0, billPopT = 0;
+  try{ billBest = +localStorage.getItem('hallBillBest') || 0; }catch(e){}
+  const billEl = document.createElement('div'); billEl.id = 'hallBill'; billEl.hidden = true; billEl.innerHTML = '<b>Damage</b> <span></span><em></em><i></i>'; hallEl.append(billEl);
+  const money = n => '£' + Math.round(n).toLocaleString('en-GB');
+  function bill(n){
+    n = Math.round(n); if(!(n > 0)) return;
+    billTotal += n; billPop += n; billPopT = 1.2;
+    if(billTotal > billBest){ billBest = billTotal; try{ localStorage.setItem('hallBillBest', String(billBest)); }catch(e){} }
+    billEl.hidden = false; billEl.querySelector('span').textContent = money(billTotal);
+    billEl.querySelector('em').textContent = billBest > billTotal ? ` · worst day ${money(billBest)}` : '';
+    const pop = billEl.querySelector('i'); pop.textContent = '+' + money(billPop); pop.style.opacity = '1';
+  }
+  function updateBill(dt){ if(billPopT > 0){ billPopT -= dt; if(billPopT <= 0){ billPop = 0; billEl.querySelector('i').style.opacity = '0'; } } }
+
+  /* ---------- things hidden inside things: smash them open ---------- */
+  const HIDDEN = [[/^couch/, 'lighter', 'A lighter fell out of the sofa.'], [/^vending/, 'sledgehammer', 'A sledgehammer fell out of the vending machine. How long has that been in there?'], [/^file_cabinet_large/, 'blower', 'A leaf blower, in the filing cabinet. Of course.']];
+  const found = new Set();
+  function reveal(it){
+    const h = HIDDEN.find(([r]) => r.test(it.p.m)); if(!h || found.has(h[1])) return;
+    found.add(h[1]); const at = centre(it); at.y = Math.max(at.y, .3);
+    placeTool(h[1], at, new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random(), Math.random() * 6, Math.PI / 2)), V((Math.random() - .5) * 1.5, 2, (Math.random() - .5) * 1.5));
+    say(h[2], 3200); blip(660, 990, .12, .1); setTimeout(() => blip(990, 1320, .12, .1), 120);
+  }
+
+  /* ---------- fire: things catch, it spreads, they char and crumble. Paper and sofas go up fast, metal hardly at all ---------- */
+  const FLAM = [[/^(paper|book|file_binder|plant|books)/, 1.6], [/^(couch|armchair|beanbag|office_chair|kitchen_chair)/, 1.2], [/^(desk1|book_case|sign|bucket)|table/, .7],
+    [/^(computer|horizontal|printer|desk_phone|desklamp)/, .55], [/^(file_cabinet|vending)/, .12], [/^(mug|glass|pen)/, .05]];
+  const flamOf = p => p.flam != null ? p.flam : (p.flam = (FLAM.find(([r]) => r.test(p.m)) || [0, .5])[1]);
+  const burning = new Set();
+  const MAX_FIRES = touch ? 6 : 14;
+  let smokeLevel = 0;
+  function ignite(it){
+    if(it.fire || it.gone || !it.body || burning.size >= MAX_FIRES || flamOf(it.p) < .1) return false;
+    detach(it); burning.add(it);
+    const size = it.p.box.getSize(V()), n = Math.max(2, Math.min(6, Math.round(size.length() * 3)));
+    it.fire = { t: 0, life: Math.min(70, 12 + it.p.mass * .9) / Math.max(.4, flamOf(it.p)), flames: [], puff: 0, douse: 0, spread: 0 };
+    for(let i = 0; i < n; i++){ // (each spot has three tongues of flame, licking up one after another)
+      const at = V(it.p.box.min.x + (.15 + Math.random() * .7) * size.x, it.p.box.min.y + size.y * (.55 + Math.random() * .45), it.p.box.min.z + (.15 + Math.random() * .7) * size.z), s = .16 + Math.random() * .12 + size.length() * .07, rate = .9 + Math.random() * .5, ph = Math.random();
+      for(let j = 0; j < 3; j++){
+        const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: '#fff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        m.center.set(.5, .08); m.userData.flame = true; fx.add(m);
+        it.fire.flames.push({ m, at, s: s * (j ? .75 : 1), rate, ph: ph + j / 3, sway: Math.random() * 6 });
+      }
+    }
+    // (its own copies of its materials, to blacken as it burns)
+    it.char = []; it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && o.material && o.material.color){ o.material = o.material.clone(); it.char.push({ m: o.material, c: o.material.color.clone() }); } });
+    noise(.5, 800, 2000, .2, .8);
+    return true;
+  }
+  function putOut(it, quiet){
+    if(!it.fire) return;
+    for(const f of it.fire.flames){ fx.remove(f.m); f.m.material.dispose(); }
+    it.fire = null; it.heat = 0; burning.delete(it);
+    if(!quiet){ puff(centre(it), 4, .3, 2.5); noise(.6, 3000, 800, .12, 1); }
+  }
+  const CHAR = new THREE.Color('#1b1714');
+  let fireT = 0;
+  function updateFire(dt){
+    fireT += dt;
+    const now = performance.now() / 1000;
+    for(const it of [...burning]){
+      if(it.gone || !it.body){ putOut(it, true); continue; }
+      const F = it.fire; F.t += dt * (sprinkling ? .6 : 1);
+      const k = Math.min(1, F.t / F.life);
+      it.p.holder.updateWorldMatrix(true, false);
+      const grow = Math.min(1, F.t / 3) * Math.max(0, 1 - Math.max(0, k - .85) * 6);
+      for(const f of F.flames){
+        const cy = (now * f.rate + f.ph) % 1; // (0: just licked up from the bottom; 1: gone at the top)
+        f.m.position.copy(f.at).applyMatrix4(it.p.holder.matrixWorld);
+        f.m.position.y += cy * f.s * 1.1 * grow; f.m.position.x += Math.sin(now * 5 + f.sway) * .03 * cy; f.m.position.z += Math.cos(now * 4 + f.sway) * .03 * cy;
+        const sz = f.s * grow * (1 - cy * .55) * (.9 + Math.random() * .2);
+        f.m.scale.set(sz * .8, sz * 1.35, 1); f.m.material.opacity = Math.min(1, Math.sin(Math.PI * Math.min(1, cy * 1.15)) * 1.6) * .85;
+      }
+      for(const c of it.char) c.m.color.copy(c.c).lerp(CHAR, Math.min(1, k * 1.4));
+      F.puff -= dt; if(F.puff <= 0){ F.puff = .3; const c = centre(it); c.y += it.r * .6; puffDark(c); if(Math.random() < .5) noise(.06, 1500 + Math.random() * 2500, 800, .05, 3); }
+      F.spread -= dt;
+      if(F.spread <= 0){ // (it warms up whatever's near it; close enough, long enough, and that goes up too)
+        F.spread = .25;
+        const c = centre(it), R0 = it.r + 1.1;
+        for(const o of items){ if(o === it || o.fire || o.gone || !o.body) continue; const d = centre(o).distanceTo(c); if(d < R0){ o.heat = (o.heat || 0) + .25 * .45 * flamOf(o.p) * (1 - d / R0) * (blowing && blowing.has(o) ? 3 : 1); if(o.heat >= 1) ignite(o); } }
+        const near = Math.hypot(c.x - player.x, c.z - player.z); if(near < 1.1 && Math.random() < .4) say(pickHot(), 1200);
+      }
+      hurt(it, it.hpMax / F.life * dt * .9, null, true);
+      if(sprinkling){ F.douse += dt; if(F.douse > 3 + Math.random() * 6) putOut(it); continue; }
+      if(F.t >= F.life){ crumble(it); }
+    }
+    for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
+    // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
+    smokeLevel = Math.max(0, smokeLevel + dt * (burning.size * .035 - .01));
+    if(smokeLevel > 1 && !sprinkling) startSprinklers();
+  }
+  const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];
+  const pickHot = () => HOT[Math.floor(Math.random() * HOT.length)];
+  function puffDark(at){
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#2a2622', transparent: true, opacity: .5, depthWrite: false }));
+    m.position.copy(at); m.scale.setScalar(.2); fx.add(m);
+    fxL.push({ m, t: 0, life: 3 + Math.random(), kind: 'smoke', size: .6 + Math.random() * .4, drift: V((Math.random() - .5) * .15, .45 + Math.random() * .2, (Math.random() - .5) * .15) });
+    while(fxL.length > 120){ const o = fxL.shift(); fx.remove(o.m); o.m.material.dispose(); }
+  }
+  function crumble(it){ // burnt out: what's left falls into a heap of ash
+    const c = centre(it); putOut(it, true);
+    scorch(V(c.x, 0, c.z), .7 + it.r * .6);
+    for(let i = 0; i < Math.min(6, 2 + Math.round(it.p.mass / 8)); i++){
+      const s = .04 + Math.random() * .08, m = new THREE.Mesh(new THREE.BoxGeometry(s, s * .5, s * 1.3), new THREE.MeshStandardMaterial({ color: '#1e1b18', roughness: 1 }));
+      const b = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c.x + (Math.random() - .5) * it.r, c.y, c.z + (Math.random() - .5) * it.r));
+      world.createCollider(R.ColliderDesc.cuboid(s / 2, s / 4, s * .65).setMass(.2).setFriction(.9), b);
+      fx.add(m); bits.push({ b, m });
+    }
+    trimBits();
+    puff(c, 5, .4, 3); noise(.5, 400, 150, .2, .8);
+    bill(priceOf(it.p) * (1 - (it.billed || 0)) );
+    it.billed = 1;
+    gone(it);
+  }
+
+  /* ---------- the fire alarm and the sprinklers ---------- */
+  let sprinkling = false, sprinkleT = 0, alarmT = 0, alarmTone = 0, wetT = 0, rain = null;
+  const RAIN = touch ? 220 : 500;
+  function startSprinklers(){
+    sprinkling = true; sprinkleT = 0; say('Fire alarm! The sprinklers are on.', 3000);
+    if(!rain){
+      rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(RAIN * 6), 3)), new THREE.LineBasicMaterial({ color: '#d4ecff', transparent: true, opacity: .45 }));
+      rain.frustumCulled = false; rain.userData.drops = Array.from({ length: RAIN }, () => ({ x: 0, y: -1, z: 0, v: 0 })); fx.add(rain);
+    }
+    rain.visible = true;
+    setTimeout(() => { if(!sprinkling) return; // (water and computers)
+      const elec = items.filter(it => isElectric(it.p) && !it.gone && it.body).sort(() => Math.random() - .5).slice(0, 4);
+      elec.forEach((it, i) => setTimeout(() => shortCircuit(it, false), i * 300));
+      setTimeout(powerTrip, 900);
+    }, 2200);
+  }
+  function updateSprinklers(dt){
+    if(alarmT > 0 || sprinkling){
+      alarmT = sprinkling ? 6 : alarmT - dt; alarmTone -= dt;
+      if(alarmTone <= 0){ alarmTone = .45; const hi = Math.floor(performance.now() / 450) % 2; blip(hi ? 980 : 760, hi ? 980 : 760, .2, .05); }
+    }
+    if(!sprinkling){ if(wetT > 0) wetT -= dt; if(rain) rain.visible = false; return; }
+    sprinkleT += dt; wetT = 60; smokeLevel = Math.max(0, smokeLevel - dt * .05);
+    if(burning.size === 0 && sprinkleT > 15){ sprinkling = false; alarmT = 4; say('The sprinklers have stopped. Everything is very wet.', 2600); }
+    if(Math.random() < dt * 4) noise(.3, 1200, 600, .04, .5);
+    const a = rain.geometry.attributes.position, D = rain.userData.drops, top = (office.wallH || 2.7) - .05;
+    for(let i = 0; i < D.length; i++){
+      const d = D[i];
+      if(d.y < 0){ d.x = player.x + (Math.random() - .5) * 14; d.z = player.z + (Math.random() - .5) * 14; d.y = top - Math.random() * .2; d.v = 4 + Math.random() * 2; }
+      d.y -= d.v * dt;
+      a.setXYZ(i * 2, d.x, d.y, d.z); a.setXYZ(i * 2 + 1, d.x, d.y + .12, d.z);
+    }
+    a.needsUpdate = true;
+  }
+
+  /* ---------- electricity: get a computer wet and it shorts out. Too often and it catches; and the power trips ---------- */
+  const isElectric = p => /^(computer|horizontal|printer|vending|desk_phone|desklamp)/.test(p.m);
+  function shortCircuit(it, wet = true){
+    if(!it || it.gone || !it.body) return;
+    const c = centre(it); sparks(c, 18); puffDark(c); puffDark(c);
+    noise(.08, 7000, 5000, .25, 3); setTimeout(() => noise(.05, 8000, 6000, .2, 3), 70); setTimeout(() => noise(.12, 5000, 3000, .15, 2), 160); blip(60, 60, .25, .05);
+    it.shorts = (it.shorts || 0) + 1; it.smokeT = 4; bill(60);
+    if(it.shorts >= 3){ it.heat = 1; ignite(it); }
+    if(Math.random() < .35) setTimeout(powerTrip, 400);
+  }
+  function updateSmoking(dt){ for(const it of items){ if(!(it.smokeT > 0) || it.fire || it.gone) continue; it.smokeT -= dt; if(Math.random() < dt * 4) puffDark(centre(it)); if(Math.random() < dt * 1.5) sparks(centre(it), 3); } }
+
+  /* ---------- the power: the lights, the computers. It trips (reset it at the fuse box), or goes for good (smash the fuse box) ---------- */
+  let powerOn = true, fuseBroken = false, powerBusy = false, fills = null, brokenScreens = 0;
+  const popped = new Set();
+  function lightsSave(){ if(fills) return; fills = []; ctx.scene.traverse(o => { if(o.isHemisphereLight || o.isAmbientLight) fills.push([o, o.intensity, o.color.clone()]); }); office.lights.forEach(l => { l.userData.on ??= l.intensity; }); }
+  function setPower(on){
+    lightsSave();
+    office.lights.forEach((l, i) => { l.intensity = on && !popped.has(i) ? l.userData.on : 0; });
+    for(const [l, i, c] of fills){ l.intensity = on ? i : i * .3; if(l.isHemisphereLight) l.color.copy(on ? c : new THREE.Color('#9fb4ff')); }
+    office.fixtures.forEach((f, i) => office.panels.setColorAt(i, new THREE.Color(on && !popped.has(i) ? '#ffffff' : '#2a2a2a'))); office.panels.instanceColor.needsUpdate = true;
+    office.powerOff = !on;
+  }
+  function powerTrip(){
+    if(!powerOn || powerBusy) return;
+    powerBusy = true; powerOn = false;
+    let n = 0; const flick = () => { setPower(n % 2 === 1); noise(.04, 120, 100, .05, 1); if(++n < 7) setTimeout(flick, 60 + Math.random() * 110); else { setPower(false); powerBusy = false; tone(70); say(fuseBroken ? 'The power\'s gone. For good.' : 'The power\'s tripped. The fuse box is by the kitchen door.', 3200); } };
+    flick(); bill(0);
+  }
+  const tone = f => blip(f, f * .5, .4, .08);
+  function powerReset(){
+    if(powerOn || powerBusy) return say('The power\'s on.', 1400);
+    if(fuseBroken) return say('That fuse box has had it.', 2000);
+    powerBusy = true; blip(300, 200, .06, .1);
+    office.lights.forEach((l, i) => setTimeout(() => { if(!popped.has(i)) l.intensity = l.userData.on; office.panels.setColorAt(i, new THREE.Color(popped.has(i) ? '#2a2a2a' : '#ffffff')); office.panels.instanceColor.needsUpdate = true; blip(1800 + i * 40, 1800, .03, .02); }, i * 90));
+    setTimeout(() => { setPower(true); powerOn = true; powerBusy = false; }, office.lights.length * 90 + 60);
+  }
+
+  /* ---------- things fixed to the office that still break: the water cooler, the fuse box ---------- */
+  const fixtures = [];
+  function setupFixtures(){
+    const c = ctx.cooler && ctx.cooler(); if(c){ c.updateWorldMatrix(true, true); fixtures.push({ kind: 'cooler', g: c, at: c.localToWorld(V(0, .9, 0)), r: .3, hp: 2 }); }
+    const f = office.fusebox; if(f){ f.updateWorldMatrix(true, true); fixtures.push({ kind: 'fuse', g: f, at: f.getWorldPosition(V()), r: .22, hp: 3 }); }
+  }
+  function hitFixtures(at, reach, k){
+    for(const fx0 of fixtures){ if(fx0.broken) continue; const d = fx0.at.distanceTo(at); if(d > fx0.r + reach) continue; fx0.hp -= k; sparks(at, 4); noise(.1, 900, 300, .3, 2); if(fx0.hp <= 0) breakFixture(fx0); }
+  }
+  let puddle = null, puddleR = 0, gush = 0;
+  function breakFixture(fx0){
+    fx0.broken = true;
+    if(fx0.kind === 'cooler'){ // the bottle bursts: water everywhere
+      fx0.g.traverse(o => { if(o.isMesh && o.material && o.material.transparent) o.visible = false; });
+      for(let i = 0; i < 20; i++) shard(fx0.at.clone().add(V(0, .3, 0)), '#a9d8ff');
+      noise(1.2, 600, 200, .35, .6); setTimeout(() => noise(2, 300, 150, .2, .5), 300);
+      puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#9cc8e8', roughness: .05, metalness: .1, transparent: true, opacity: .38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }));
+      puddle.position.set(fx0.at.x, .005, fx0.at.z); puddle.scale.setScalar(.01); fx.add(puddle); gush = 5;
+      bill(140 + 1800); say('The water cooler! The carpet\'s soaked. Careful, it\'s slippery.', 3000);
+    }else if(fx0.kind === 'fuse'){
+      fuseBroken = true; sparks(fx0.at, 40); puffDark(fx0.at); puffDark(fx0.at); noise(.4, 6000, 2000, .4, 1.5);
+      fx0.g.traverse(o => { if(o.isMesh && o.material && o.material.color){ o.material = o.material.clone(); o.material.color.multiplyScalar(.35); } });
+      bill(650); powerOn = true; powerTrip();
+    }
+  }
+  function updateWater(dt){
+    if(!puddle) return;
+    if(gush > 0){ gush -= dt; if(Math.random() < dt * 30){ const f = fixtures.find(x => x.kind === 'cooler'); shard(f.at.clone().add(V((Math.random() - .5) * .2, .2, (Math.random() - .5) * .2)), '#bfe3ff'); } }
+    puddleR = Math.min(3.3, puddleR + dt * .45 * (gush > 0 ? 1 : .35)); puddle.scale.setScalar(puddleR);
+  }
+  // how slippery the floor is here (0 dry, 1 like ice): the puddle, and everywhere after the sprinklers
+  function slip(x, z){
+    let s = 0;
+    if(puddle){ const d = Math.hypot(x - puddle.position.x, z - puddle.position.z); if(d < puddleR) s = .9; }
+    if(wetT > 0) s = Math.max(s, .75 * Math.min(1, wetT / 20));
+    return s;
+  }
+
+  /* ---------- the ceiling: shoot it and the tiles come down, the lights pop ---------- */
+  const tiles = new Set(); let tileMat = null, holeMat = null;
+  function ceilingHit(at, k = 1){
+    const fixes = office.fixtures; let li = -1, ld = .45;
+    fixes.forEach(([x, z], i) => { const d = Math.hypot(at.x - x, at.z - z); if(d < ld){ ld = d; li = i; } });
+    if(li >= 0){ popLight(li); return; }
+    dropTile(at);
+  }
+  function popLight(i){
+    if(popped.has(i)) return;
+    popped.add(i); lightsSave();
+    office.lights[i].intensity = 0; office.panels.setColorAt(i, new THREE.Color('#2a2a2a')); office.panels.instanceColor.needsUpdate = true;
+    const [x, z, y] = office.fixtures[i], at = V(x, y - .05, z);
+    for(let n = 0; n < 16; n++) shard(at.clone().add(V((Math.random() - .5) * .5, 0, (Math.random() - .5) * .5)), '#f4f2ea');
+    sparks(at, 20); noise(.3, 6500, 3000, .3, 1.5); blip(1200, 200, .15, .1); bill(120);
+  }
+  function dropTile(at){
+    const cx = (Math.floor(at.x / .6) + .5) * .6, cz = (Math.floor(at.z / .6) + .5) * .6, key = cx.toFixed(1) + ':' + cz.toFixed(1);
+    if(tiles.has(key) || tiles.size > (touch ? 25 : 60)) return;
+    tiles.add(key);
+    tileMat ||= new THREE.MeshStandardMaterial({ color: '#ebe8e0', roughness: .95 }); holeMat ||= new THREE.MeshBasicMaterial({ color: '#0d0c0b' });
+    const y = at.y - .01;
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(.6, .6).rotateX(Math.PI / 2), holeMat); hole.position.set(cx, y - .002, cz); fx.add(hole);
+    const g = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(.58, .014, .58), tileMat); m.castShadow = true; g.add(m); g.position.set(cx, y - .02, cz); office.root.add(g);
+    const q = new THREE.Quaternion();
+    const p = { m: 'tile', name: 'the ceiling tile', mass: .6, noBreak: true, box: new THREE.Box3(V(-.29, -.007, -.29), V(.29, .007, .29)), holder: g, ranges: [], price: 0 };
+    const it = { p, out: true, loose: true, seats: [], home: { pos: g.position.clone(), q }, hp: 1, piece: true };
+    const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(cx, y - .02, cz).setAngvel({ x: (Math.random() - .5) * 3, y: 0, z: (Math.random() - .5) * 3 }).setLinearDamping(.8).setAngularDamping(.5));
+    const col = world.createCollider(R.ColliderDesc.cuboid(.28, .007, .28).setMass(.6).setFriction(.8).setCollisionGroups(PIECE_GROUPS), body);
+    byHandle.set(col.handle, it); it.body = body; it.cols = [col]; it.r = .4; it.mat = new THREE.Matrix4(); it.inv = new THREE.Matrix4();
+    items.push(it); pieces.push(it); while(pieces.length > MAX_PIECES) gone(pieces.shift(), true);
+    puff(V(cx, y - .1, cz), 3, .3, 2); noise(.2, 800, 300, .15, 1); bill(45);
+  }
+
+  /* ---------- the plasterboard wall (office.js: breakWall): the sledgehammer goes through it; so does a grenade ---------- */
+  const panelBy = new Map(); let wallBody = null;
+  function setupWall(){
+    const W = office.breakWall; if(!W) return;
+    wallBody = world.createRigidBody(R.RigidBodyDesc.fixed());
+    for(const pn of W.panels){ pn.panel = true; const c = world.createCollider(R.ColliderDesc.cuboid(pn.w / 2, pn.h / 2, pn.d / 2).setTranslation(pn.x, pn.y, pn.z).setFriction(.8), wallBody); pn.col = c; panelBy.set(c.handle, pn); }
+  }
+  function hitPanel(pn, k, dir){
+    if(!pn || pn.gone) return;
+    pn.hp -= k; puff(V(pn.x, pn.y, pn.z).addScaledVector(dir, -.3), 1, .15, 1);
+    if(pn.hp <= 0) breakPanel(pn, dir);
+  }
+  const plaster = () => office.wallMat;
+  function breakPanel(pn, dir){
+    const W = office.breakWall; pn.gone = true;
+    W.mesh.setMatrixAt(pn.i, new THREE.Matrix4().makeScale(0, 0, 0)); W.mesh.instanceMatrix.needsUpdate = true;
+    world.removeCollider(pn.col, true); panelBy.delete(pn.col.handle);
+    for(let i = 0; i < 3; i++){ // (lumps of it)
+      const sx = pn.w * (.5 + Math.random() * .4), sy = pn.h * (.25 + Math.random() * .3), sz = pn.d * (.3 + Math.random() * .3);
+      const g = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), plaster()); m.castShadow = true; g.add(m);
+      const at = V(pn.x + (Math.random() - .5) * pn.w * .3, pn.y + (Math.random() - .5) * pn.h * .5, pn.z + (Math.random() - .5) * pn.d * .5); g.position.copy(at); office.root.add(g);
+      const p = { m: 'piece', name: 'a lump of wall', mass: 4, noBreak: true, box: new THREE.Box3(V(-sx / 2, -sy / 2, -sz / 2), V(sx / 2, sy / 2, sz / 2)), holder: g, ranges: [], price: 0 };
+      const it = { p, out: true, loose: true, seats: [], home: { pos: at.clone(), q: new THREE.Quaternion() }, hp: 1, piece: true };
+      const v = (dir || V(1, 0, 0)).clone().multiplyScalar(1.5 + Math.random() * 2);
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(at.x, at.y, at.z).setLinvel(v.x, v.y + Math.random(), v.z).setAngvel({ x: Math.random() * 4, y: Math.random() * 4, z: Math.random() * 4 }).setAngularDamping(.6));
+      const col = world.createCollider(R.ColliderDesc.cuboid(sx / 2 * .8, sy / 2 * .8, sz / 2 * .8).setMass(4).setFriction(.9).setCollisionGroups(PIECE_GROUPS), body);
+      byHandle.set(col.handle, it); it.body = body; it.cols = [col]; it.r = Math.hypot(sx, sy, sz) / 2; it.mat = new THREE.Matrix4(); it.inv = new THREE.Matrix4();
+      items.push(it); pieces.push(it);
+    }
+    while(pieces.length > MAX_PIECES) gone(pieces.shift(), true);
+    puff(V(pn.x, pn.y, pn.z), 6, .5, 2.5); noise(.6, 1200, 200, .45, .8); blip(90, 40, .3, .2);
+    W.open(pn.c); bill(300);
+  }
+
+  /* ---------- the tools you hold down: the lighter, the extinguisher, the leaf blower ---------- */
+  let pressing = false, pressT = 0, sprayT = 0, blowing = null, flameTip = null;
+  function release(){ pressing = false; pressT = 0; }
+  function updateHoldTools(dt){
+    const t = tool(); if(!t || !['ignite', 'spray', 'blow'].includes(t.kind)){ if(flameTip) flameTip.visible = false; blowing = null; return; }
+    if(pressT > 0){ pressT -= dt; if(pressT <= 0) pressing = false; } // (a tap on a phone: a burst)
+    const g = model(held.tool); g.updateMatrixWorld();
+    const eye = camera.getWorldPosition(V()), aim = camera.getWorldDirection(V());
+    if(t.kind === 'ignite'){
+      if(!flameTip){ flameTip = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTex, color: '#fff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); fx.add(flameTip); }
+      flameTip.visible = pressing; if(!pressing) return;
+      flameTip.center.set(.5, .08); flameTip.position.copy(g.localToWorld(V(0, t.len, 0))); const fl = .045 + Math.random() * .015; flameTip.scale.set(fl * .55, fl * 1.4, 1);
+      if(!live) return;
+      const h = rayPick(new THREE.Ray(eye, aim), 1.8);
+      if(h && !h.it.tool){ const o = h.it; o.heat = (o.heat || 0) + dt * .9 * flamOf(o.p); if(Math.random() < dt * 6) puffDark(h.at); if(o.heat >= 1) ignite(o); }
+      return;
+    }
+    if(!pressing){ blowing = null; return; }
+    if(!live) return;
+    const nozzle = g.localToWorld(V(0, t.len, 0));
+    sprayT -= dt;
+    if(t.kind === 'spray'){ // foam: puts fires out, shoves light things, and you back a bit
+      if(sprayT <= 0){ sprayT = .035; foam(nozzle, aim); if(Math.random() < .3) noise(.12, 2500, 1500, .1, .8); }
+      for(const o of items){
+        if(!o.body || o.gone) continue; const c = centre(o), to = c.clone().sub(eye), d = to.length(); if(d > 4.5) continue; to.normalize(); if(to.dot(aim) < .95) continue;
+        if(o.fire){ o.fire.douse += dt * 2.5; if(o.fire.douse > 1.2) putOut(o); }
+        if(o.heat) o.heat = Math.max(0, o.heat - dt * 2);
+        if(o.p.mass < 6 && d < 3){ detach(o); o.body.applyImpulse({ x: aim.x * dt * 3, y: .4 * dt, z: aim.z * dt * 3 }, true); }
+        if(isElectric(o.p) && d < 3 && Math.random() < dt * .4) shortCircuit(o);
+      }
+      if(ctx.pushPlayer) ctx.pushPlayer(-aim.x * dt * .6, -aim.z * dt * .6);
+      return;
+    }
+    if(t.kind === 'blow'){ // the leaf blower: everything light goes flying; fires get worse
+      blowing = new Set();
+      if(sprayT <= 0){ sprayT = .05; streak(nozzle, aim); noise(.1, 900 + Math.random() * 200, 1100, .1, 2); }
+      for(const o of items){
+        if(!o.body || o.gone) continue; const c = centre(o), to = c.clone().sub(eye), d = to.length(); if(d > 5.5) continue; to.normalize(); if(to.dot(aim) < .9) continue;
+        const k = (1 - d / 5.5) * Math.min(1, 4 / o.p.mass); if(k <= 0) continue;
+        detach(o); o.body.applyImpulse({ x: aim.x * dt * 14 * k * o.p.mass, y: (aim.y + .35) * dt * 14 * k * o.p.mass, z: aim.z * dt * 14 * k * o.p.mass }, true); o.kicked = performance.now();
+        blowing.add(o); if(o.fire) o.fire.spread -= dt; // (more air, more fire)
+      }
+      if(Math.random() < dt * 6){ const gm = game(); for(let s = .6; s < 4; s += .6){ const p = eye.clone().addScaledVector(aim, s); if(gm && gm.knockNear) gm.knockNear(p, .15 + s * .08, aim.clone().multiplyScalar(5), V(player.x, 0, player.z)); booksThisSwing = 0; knockBooks(p, .1 + s * .06, aim.clone().multiplyScalar(5)); } }
+      if(ctx.pushPlayer) ctx.pushPlayer(-aim.x * dt * .25, -aim.z * dt * .25);
+    }
+  }
+  function foam(at, dir){
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#f4f6f8', transparent: true, opacity: .8, depthWrite: false }));
+    m.position.copy(at); m.scale.setScalar(.06); fx.add(m);
+    const v = dir.clone().multiplyScalar(6).add(V((Math.random() - .5) * .9, (Math.random() - .5) * .9 + .3, (Math.random() - .5) * .9));
+    fxL.push({ m, t: 0, life: 1.1, kind: 'foam', size: .35, v });
+  }
+  function streak(at, dir){
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTex, color: '#cfc7b4', transparent: true, opacity: .25, depthWrite: false }));
+    m.position.copy(at); m.scale.setScalar(.05); fx.add(m);
+    fxL.push({ m, t: 0, life: .6, kind: 'foam', size: .25, v: dir.clone().multiplyScalar(9).add(V((Math.random() - .5) * 1.5, (Math.random() - .5) * 1.5, (Math.random() - .5) * 1.5)), noGrav: true });
+  }
+
   /* ---------- each frame ---------- */
   let acc = 0;
   const walkVel = V(); let lastP = null;
@@ -1094,8 +1572,9 @@ export function makePhysics(ctx){
     if(lastP){ walkVel.set((player.x - lastP.x) / Math.max(dt, 1e-3), 0, (player.z - lastP.z) / Math.max(dt, 1e-3)); if(walkVel.length() > 6) walkVel.set(0, 0, 0); } lastP = { x: player.x, z: player.z };
     shoving = Math.max(0, shoving - dt);
     if(meterT > 0){ meterT -= dt; if(meterT <= 0) meter.hidden = true; }
-    updateTool(dt); updateFx(dt);
+    updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt);
     if(!live) return;
+    updateFire(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
     for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)
     updateGrenades(dt);
     moveHeld(dt);
@@ -1130,6 +1609,7 @@ export function makePhysics(ctx){
     holding: () => !!held, holdingTool: () => !!(held && held.tool), holdingBat: () => !!(held && held.tool),
     _wakeAll(){ for(const it of items) if(!it.stuck && it.body){ detach(it); it.body.wakeUp(); } }, // (for testing: everything at once)
     _items: () => items,
+    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, vec: (x, y, z) => V(x, y, z) }) : null,
     _world: () => world,
     // how far along this ray the nearest thing you could pick up (or shove) is: null if there's none in reach
     aim(ray){ if(held) return null; const h = pickThing(ray); return h ? h.d : null; },
@@ -1142,6 +1622,8 @@ export function makePhysics(ctx){
     // right click, G: throw what you're holding (the bat too); with nothing in your hands, the same as a click on a thing
     throwHeld(dir){ if(held) return throwHeld(dir); return false; },
     act, putDown, takeBat, takeTool, shove, speedScale,
+    release, slip: (x, z) => live ? slip(x, z) : 0, powerReset: () => { start(true).then(powerReset).catch(() => {}); }, powerOff: () => !powerOn, fuseBroken: () => fuseBroken, powerTrip: () => powerTrip(),
+    coolerBroken: () => fixtures.some(f => f.kind === 'cooler' && f.broken),
     // what you're looking at that you could pick up (or shove), as a prompt: null if nothing
     prompt(ray){
       if(held) return null;
@@ -1155,8 +1637,13 @@ export function makePhysics(ctx){
       return `${verb} ${n} to pick it up · ${w}`;
     },
     // a thrown thing (a cup, a rubber chicken: hallgame.js) hit something: a little shove for it
-    hit(point, vel, mass){
+    hit(point, vel, mass, info){
       if(!live) return;
+      if(info && info.wet){
+        let near = null, nd = .5; for(const it of items){ if(!it.body || it.gone) continue; const d = centre(it).distanceTo(point) - it.r * .6; if(d < nd){ nd = d; near = it; } }
+        if(near && isElectric(near.p)) shortCircuit(near);
+        else if(near && near.fire){ near.fire.douse += 2; if(near.fire.douse > 2.5 || near.p.mass < 5) putOut(near); else say('Not enough. Get a bigger drink.', 1600); }
+      }
       let best = null, bd = .35;
       for(const it of items){ if(!it.body) continue; const d = centre(it).distanceTo(point) - it.r * .7; if(d < bd){ bd = d; best = it; } }
       if(!best) return;

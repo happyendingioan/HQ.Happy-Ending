@@ -158,7 +158,26 @@ export function buildOffice(ctx){
   const PART = { x0: RECEPTION.x1, x1: OFFICE.x0 };
   const solidBox = (x0, z0, x1, z1, mat = M.wall, h = H) => { part(mat, new THREE.BoxGeometry(x1 - x0, h, z1 - z0), (x0 + x1) / 2, h / 2, (z0 + z1) / 2); fillRect(x0 - .02, z0 - .02, x1 + .02, z1 + .02, 1);
     for(const [a, b, c, d] of [[x0, z0 - .01, x1, z0 - .01], [x0, z1 + .01, x1, z1 + .01], [x0 - .01, z0, x0 - .01, z1], [x1 + .01, z0, x1 + .01, z1]]) part(M.skirting, new THREE.BoxGeometry(Math.max(.02, Math.abs(c - a)), .1, Math.max(.02, Math.abs(d - b))), (a + c) / 2, .05, (b + d) / 2); };
-  solidBox(PART.x0, 0, PART.x1, 1.6); solidBox(PART.x0, 4.05, PART.x1, GALLERY.z0);
+  solidBox(PART.x0, 0, PART.x1, 1.6); solidBox(PART.x0, 7.05, PART.x1, GALLERY.z0);
+  // its stretch by the vending machine is plasterboard: in blocks (physics.js knocks them out with the sledgehammer, a grenade)
+  const breakWall = (() => {
+    const z0 = 4.05, z1 = 7.05, cols = 4, rows = 5, cw = (z1 - z0) / cols, rh = H / rows, x0 = PART.x0, x1 = PART.x1;
+    fillRect(x0 - .02, z0 - .02, x1 + .02, z1 + .02, 1);
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(x1 - x0, rh, cw), M.wall, cols * rows), panels = [], o = new THREE.Object3D();
+    for(let c = 0; c < cols; c++) for(let r = 0; r < rows; r++){
+      const pn = { i: panels.length, c, r, x: (x0 + x1) / 2, y: rh * (r + .5), z: z0 + cw * (c + .5), w: x1 - x0, h: rh, d: cw, hp: 3 };
+      o.position.set(pn.x, pn.y, pn.z); o.updateMatrix(); mesh.setMatrixAt(pn.i, o.matrix); panels.push(pn);
+    }
+    mesh.castShadow = mesh.receiveShadow = true; root.add(mesh);
+    for(const side of [-1, 1]) part(M.skirting, new THREE.BoxGeometry(.02, .1, z1 - z0), side < 0 ? x0 - .01 : x1 + .01, .05, (z0 + z1) / 2);
+    // a column's way through: tall enough to walk, low enough to crawl, or still wall
+    function open(c){
+      let k = 0; while(k < rows && panels.find(p => p.c === c && p.r === k).gone) k++;
+      const h = k * rh, v = h >= 2 ? 0 : h >= .85 ? 2 : 1;
+      fillRect(x0 - .1, z0 + cw * c + .02, x1 + .1, z0 + cw * (c + 1) - .02, v);
+    }
+    return { panels, mesh, open, rows, cols };
+  })();
   // the office: its back wall (windows over the breakout area) and its right-hand wall (the toilets, the little door)
   wall(GALLERY.x1, OFFICE.z1, OFFICE.x1, OFFICE.z1);
   wall(OFFICE.x1, 0, OFFICE.x1, OFFICE.z1, M.wall, [[TDOOR.z - .5, TDOOR.z + .5, 2.1], [LITTLE_DOOR.z - LITTLE_DOOR.w / 2, LITTLE_DOOR.z + LITTLE_DOOR.w / 2, LITTLE_DOOR.h]]);
@@ -389,8 +408,10 @@ export function buildOffice(ctx){
   const WB = put('whiteboard', 12.55, 12.85, -Math.PI / 2, { keep: true, solid: [1.7, .5] });
 
   // --- against the front wall by the way in from reception: cabinets either side of the second photocopier
-  put('file_cabinet_larger', 5.5, .38, 0, { fixed: true }); // (the fax is on this one: it stays put) put('file_cabinet_small', 9.15, .38, 0); put('file_cabinet_small_with_shelfs', 9.7, .38, 0);
-  put('file_binder_alt4', 5.15, .4, 0, { y: .9, s: .8, solid: false }); // (and the fax machine beside it: see below) put('mug_alt', 9.2, .4, 0, { y: .55, s: .8, solid: false });
+  put('file_cabinet_larger', 5.5, .38, 0, { fixed: true }); // (the fax is on this one: it stays put)
+  put('file_cabinet_small', 9.15, .38, 0); put('file_cabinet_small_with_shelfs', 9.7, .38, 0);
+  put('file_binder_alt4', 5.15, .4, 0, { y: .9, s: .8, solid: false }); // (and the fax machine beside it: see below)
+  put('mug_alt', 9.2, .4, 0, { y: .55, s: .8, solid: false });
 
   // --- the sofa by the kitchen door
   put('couch_large_green', 14.6, .72, 0);
@@ -569,6 +590,13 @@ export function buildOffice(ctx){
     for(const s of [1, -1]){ const p = add(new THREE.PlaneGeometry(.32, .64), mat, 0, .315, s * .075, -s * .24, s > 0 ? 0 : Math.PI, 0, g); }
     loose(g, { m: 'sign', name: 'the sign', mass: 2, foot: { w: .36, d: .3 } }); }
   // something to jump over: a mop bucket, outside the kitchen and the toilets
+  // the fuse box, by the kitchen door: trip the power (physics.js), reset it here (eggs.js)
+  const fusebox = new THREE.Group(); fusebox.position.set(17.15, 1.5, T / 2 + .06); root.add(fusebox);
+  { const grey = std('#a7abaf', .5, { metalness: .2 });
+    add(new THREE.BoxGeometry(.34, .44, .12), grey, 0, 0, 0, 0, 0, 0, fusebox); add(new THREE.BoxGeometry(.3, .4, .005), std('#b9bdc1', .45), 0, 0, .062, 0, 0, 0, fusebox);
+    const tri = new THREE.Shape(); tri.moveTo(-.055, -.045); tri.lineTo(.055, -.045); tri.lineTo(0, .05); tri.closePath();
+    add(new THREE.ShapeGeometry(tri), std('#f2c21b', .5), 0, .1, .066, 0, 0, 0, fusebox); add(new THREE.BoxGeometry(.008, .045, .002), std('#111', .5), 0, .1, .068, 0, 0, 0, fusebox);
+    add(new THREE.BoxGeometry(.03, .07, .03), std('#1a1a1a', .5), .1, -.1, .07, 0, 0, 0, fusebox); }
   const OBSTACLES = [{ kind: 'bucket', x: 17.3, z: 3.0, w: .34, d: .34, h: .3, own: true }]; // (own: built here, not in hall.js)
   { const g = new THREE.Group(); g.position.set(17.3, 0, 3.0); root.add(g); g.userData.phys = { m: 'bucket', name: 'the bucket', mass: 3, obst: OBSTACLES[0] }; add(new THREE.CylinderGeometry(.17, .14, .3, 14, 1, true), std('#f2c21b', .5, { side: THREE.DoubleSide }), 0, .15, 0, 0, 0, 0, g); add(new THREE.CircleGeometry(.14, 14), std('#7aa7c2', .2), 0, .2, 0, -Math.PI / 2, 0, 0, g); add(new THREE.TorusGeometry(.17, .008, 4, 16, Math.PI), M.steel, 0, .3, 0, 0, 0, 0, g); add(new THREE.CylinderGeometry(.012, .012, 1.1, 6), std('#8a5a32', .6), .05, .55, .05, .25, 0, -.2, g); }
 
@@ -753,7 +781,7 @@ export function buildOffice(ctx){
     glassIn: { x: RECEPTION.x0 + 1.2, z: (GLASS.z0 + GLASS.z1) / 2, heading: -Math.PI / 2 }, // just inside the street doors, facing in (coming back from street/)
     bounds: { x0: ROOM.x0 + .1, x1: ROOM.x1 - .1, z0: .1, z1: ROOM.z1 - .1 },
     // something lying about to jump over (no more than that)
-    obstacles: OBSTACLES,
+    obstacles: OBSTACLES, breakWall, fusebox,
     fax, copiers, panels, fixtures: FIX, solid: block, wallMat: M.wall, wallH: H, monitors: PLACE.filter(p => p.m === 'computer_monitor'), counter: { x0: -1.45, x1: 1.5, z0: 4.2, top: 1.09 },
     knockables, brochure, glassDoors, whiteboard: () => keepers.whiteboard && keepers.whiteboard[0], fillWhiteboard, littleDoor, glow, galleryGroup, galleryRuns, galleryAmount, inGallery, merge,
     windowAt, sky,
