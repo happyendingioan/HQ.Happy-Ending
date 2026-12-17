@@ -114,7 +114,7 @@ export function makePhysics(ctx){
       playerBody = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x, -30, player.z)); // (nothing on it: just something for the queries to leave out)
       for(const it of items) it.body.sleep();
       untangle();
-      indexBooks(); setupWall(); setupFixtures();
+      indexBooks(); setupWall(); setupFixtures(); setupCarpet();
       live = true; clearTimeout(slow);
       if(debug) console.info('physics: ' + items.length + ' things');
     })().catch(e => { clearTimeout(slow); console.warn('physics', e); starting = null; throw e; });
@@ -1428,7 +1428,7 @@ export function makePhysics(ctx){
     const size = it.p.box.getSize(V()), many = burning.size > (touch ? 4 : 12), n = Math.max(many ? 1 : 2, Math.min(many ? 3 : 6, Math.round(size.length() * (many ? 2 : 3)))); // (lots alight: fewer flames each, so it keeps running)
     it.fire = { t: 0, life: Math.min(70, 12 + it.p.mass * .9) / Math.max(.4, flamOf(it.p)), flames: [], puff: 0, douse: 0, spread: 0 };
     for(let i = 0; i < n; i++){ // (a few flames over it, each its own living shape)
-      const at = V(it.p.box.min.x + (.15 + Math.random() * .7) * size.x, it.p.box.min.y + size.y * (.5 + Math.random() * .4), it.p.box.min.z + (.15 + Math.random() * .7) * size.z), s = .3 + Math.random() * .15 + size.length() * .14;
+      const at = V(it.p.box.min.x + (.15 + Math.random() * .7) * size.x, it.p.box.min.y + size.y * (.5 + Math.random() * .4), it.p.box.min.z + (.15 + Math.random() * .7) * size.z), s = .4 + Math.random() * .2 + size.length() * .24;
       const m = fireMesh(); m.userData.flame = true; fx.add(m);
       it.fire.flames.push({ m, at, s, w: .55 + Math.random() * .2, ph: Math.random() * 6 });
     }
@@ -1459,7 +1459,7 @@ export function makePhysics(ctx){
       for(const f of F.flames){
         f.m.position.copy(f.at).applyMatrix4(it.p.holder.matrixWorld); f.m.position.y -= f.s * .12 * grow;
         const sz = f.s * grow * (1 + Math.sin(now * 2.3 + f.ph) * .08); // (it breathes)
-        f.m.scale.set(sz * f.w, sz * 1.5, 1); f.m.material.uniforms.uOpacity.value = Math.min(1, grow * 1.3) * (sprinkling ? .7 : 1);
+        f.m.scale.set(sz * f.w * 1.1, Math.min(2.6, sz * 1.7), 1); f.m.material.uniforms.uOpacity.value = Math.min(1, grow * 1.3) * (sprinkling ? .7 : 1);
       }
       if(F.glow){ const c = centre(it), r = (it.r * 2 + .6) * grow; F.glow.position.set(c.x, .012, c.z); F.glow.scale.set(r, 1, r); F.glow.material.opacity = (.16 + Math.random() * .06) * grow; }
       F.ember -= dt; if(F.ember <= 0 && fxL.length < 150){ F.ember = .12 + Math.random() * .25; // (sparks riding up out of it)
@@ -1472,19 +1472,20 @@ export function makePhysics(ctx){
       if(F.spread <= 0){ // (it warms up whatever's near it; close enough, long enough, and that goes up too)
         F.spread = .25;
         const c = centre(it), R0 = it.r + 1.5 + Math.min(1.5, F.t * .08); // (the longer it burns, the further its heat reaches)
+        heatCarpet(c, it.r + .5, .07 * Math.min(1, F.t / 5));
         for(const o of items){ if(o === it || o.fire || o.gone || !o.body) continue; const d = centre(o).distanceTo(c); if(d < R0){ o.heat = (o.heat || 0) + .25 * 1.1 * Math.max(.35, flamOf(o.p)) * (1 - d / R0 * .8) * (blowing && blowing.has(o) ? 3 : 1); if(o.heat >= 1) ignite(o); } }
         const near = Math.hypot(c.x - player.x, c.z - player.z); if(near < 1.1 && Math.random() < .4) say(pickHot(), 1200);
       }
       hurt(it, it.hpMax / F.life * dt * .9, null, true);
-      if(sprinkling){ F.douse += dt * (burning.size > MAX_FIRES * .4 ? .04 : .6); if(F.douse > 3 + Math.random() * 6){ putOut(it); continue; } } // (an inferno's too much for them: they only win once it's burnt itself down)
+      if(sprinkling){ F.douse += dt * (roomAlight > .35 ? .04 : .6); if(F.douse > 3 + Math.random() * 6){ putOut(it); continue; } } // (an inferno's too much for them: they only win once it's burnt itself down)
       if(F.t >= F.life){ crumble(it); }
     }
     for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
     // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
     // (no alarm till it's out of control: most of what'll burn in the office burnt or burning, and a big fire still going)
     if(!flammable) flammable = Math.max(20, items.filter(o => !o.piece && !o.tool && o.p.mass > 1 && flamOf(o.p) > .25).length);
-    const big = burning.size >= Math.min(MAX_FIRES * .8, Math.max(12, flammable * .4)); // (a big fire: a good part of the room alight at once)
-    smokeLevel = Math.max(0, smokeLevel + dt * (big ? .2 : -.05));
+    const big = roomAlight >= .45; // (a big fire: about half a room ablaze, floor and all)
+    smokeLevel = Math.max(0, smokeLevel + dt * (big ? .35 : -.05));
     if(smokeLevel > 1 && !sprinkling) startSprinklers();
   }
   const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];
@@ -1534,7 +1535,7 @@ export function makePhysics(ctx){
     }
     if(!sprinkling){ if(wetT > 0) wetT -= dt; if(rain) rain.visible = false; return; }
     sprinkleT += dt; wetT = 60; smokeLevel = Math.max(0, smokeLevel - dt * .05);
-    if(burning.size === 0 && sprinkleT > 2){ sprinkling = false; smokeLevel = 0; alarmT = 4; say('The sprinklers have stopped. Everything is very wet.', 2600); }
+    if(burning.size === 0 && carpetBurning === 0 && sprinkleT > 2){ sprinkling = false; smokeLevel = 0; alarmT = 4; say('The sprinklers have stopped. Everything is very wet.', 2600); }
     if(Math.random() < dt * 4) noise(.3, 1200, 600, .04, .5);
     const a = rain.geometry.attributes.position, D = rain.userData.drops, top = (office.wallH || 2.7) - .05;
     for(let i = 0; i < D.length; i++){
@@ -1713,6 +1714,7 @@ export function makePhysics(ctx){
     sprayT -= dt;
     if(t.kind === 'spray'){ // foam: puts fires out, shoves light things, and you back a bit
       if(sprayT <= 0){ sprayT = .035; foam(nozzle, aim); if(Math.random() < .3) noise(.12, 2500, 1500, .1, .8); }
+      douseCarpet(eye, aim, 4.5, dt * 2.5);
       for(const o of items){
         if(!o.body || o.gone) continue; const c = centre(o), to = c.clone().sub(eye), d = to.length(); if(d > 4.5) continue; to.normalize(); if(to.dot(aim) < .95) continue;
         if(o.fire){ o.fire.douse += dt * 2.5; if(o.fire.douse > 1.2) putOut(o); }
@@ -1867,7 +1869,7 @@ export function makePhysics(ctx){
       o.heat = (o.heat || 0) + dt * 2.4 * flamOf(o.p); if(o.heat >= 1) ignite(o);
       if(o.p.mass < 3 && d < 3){ detach(o); o.body.applyImpulse({ x: aim.x * dt * o.p.mass * 3, y: dt * o.p.mass * 2, z: aim.z * dt * o.p.mass * 3 }, true); }
     }
-    if(Math.random() < dt * 3){ const h = world.castRayAndGetNormal(new R.Ray(eye, aim), t.range, true, undefined, undefined, undefined, playerBody); if(h && h.normal.y > .8){ const at = eye.clone().addScaledVector(aim, h.timeOfImpact ?? h.toi); scorch(V(at.x, 0, at.z), .3); } }
+    if(Math.random() < dt * 6){ const h = world.castRayAndGetNormal(new R.Ray(eye, aim), t.range, true, undefined, undefined, undefined, playerBody); if(h && h.normal.y > .8){ const at = eye.clone().addScaledVector(aim, h.timeOfImpact ?? h.toi); heatCarpet(at, 1, .6); } } // (the floor where it lands catches)
   }
   function updateGuns(dt){
     const t = tool();
@@ -1905,6 +1907,82 @@ export function makePhysics(ctx){
   function updateRacks(){ for(const r of racks){ const ly = lying[r.kind]; r.g.visible = !(held && held.tool === r.kind) && !(ly && !ly.parked); } }
   setupRacks();
 
+  /* ---------- the carpet: catches from whatever's burning on it, and the fire runs across the floor from there. A grid of
+     patches (office and reception), each burning a while then left charred; all the floor flames drawn in one go ---------- */
+  const CELL = .8, carpet = [], cellAt = new Map(), CARPET_MAX = touch ? 50 : 150;
+  let carpetMesh = null, charMesh = null, carpetBurning = 0, charN = 0;
+  const roomsOf = () => [office.OFFICE, office.RECEPTION].filter(Boolean);
+  function setupCarpet(){
+    for(const R0 of roomsOf()) for(let x = R0.x0 + CELL / 2; x < R0.x1; x += CELL) for(let z = R0.z0 + CELL / 2; z < R0.z1; z += CELL){
+      if(!office.walkable(x, z, true)) continue;
+      const c = { x, z, i: carpet.length, heat: 0, t: -1, life: 0, burnt: false, room: R0, seed: Math.random() * 10 };
+      carpet.push(c); cellAt.set(Math.round(x / CELL) + ',' + Math.round(z / CELL), c);
+    }
+    // the floor flames: the same shader as the rest, but instanced, with a seed and a strength for each
+    const vs = FIRE_VS.replace('uniform float uSeed; varying vec2 vUv;', 'attribute float aSeed; attribute float aOp; varying float vSeed; varying float vOp; varying vec2 vUv;')
+      .replace('vUv = uv;', 'vUv = uv; vSeed = aSeed; vOp = aOp;').replace('(modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz', '(modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz')
+      .replace('length(modelMatrix[0].xyz), sy = length(modelMatrix[1].xyz)', 'length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz)');
+    const fs = FIRE_FS.replace('uniform float uTime, uSeed, uOpacity; varying vec2 vUv;', 'uniform float uTime; varying float vSeed; varying float vOp; varying vec2 vUv;').replace(/uSeed/g, 'vSeed').replace('uOpacity', 'vOp');
+    const geo = fireGeo.clone(); geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(CARPET_MAX), 1)); geo.setAttribute('aOp', new THREE.InstancedBufferAttribute(new Float32Array(CARPET_MAX), 1));
+    carpetMesh = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, uniforms: { uTime: fireTime }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }), CARPET_MAX);
+    carpetMesh.count = 0; carpetMesh.frustumCulled = false; carpetMesh.renderOrder = 3; fx.add(carpetMesh);
+    // (and the black it leaves)
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, 'rgba(12,10,8,.95)'); gr.addColorStop(.6, 'rgba(18,14,10,.75)'); gr.addColorStop(1, 'rgba(18,14,10,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    charMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(CELL * 1.6, CELL * 1.6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), carpet.length);
+    charMesh.count = 0; charMesh.frustumCulled = false; fx.add(charMesh);
+  }
+  const cellNear = (x, z) => cellAt.get(Math.round(x / CELL) + ',' + Math.round(z / CELL));
+  function heatCarpet(at, R, k){ // (something burning warms the floor round it)
+    for(let dx = -R; dx <= R; dx += CELL) for(let dz = -R; dz <= R; dz += CELL){
+      const c = cellNear(at.x + dx, at.z + dz); if(!c || c.burnt || c.t >= 0) continue;
+      const d = Math.hypot(c.x - at.x, c.z - at.z); if(d > R) continue;
+      c.heat += k * (1 - d / (R + .01) * .7); if(c.heat >= 1) lightCell(c);
+    }
+  }
+  function lightCell(c){ if(c.t >= 0 || c.burnt || carpetBurning >= CARPET_MAX) return; c.t = 0; c.life = 22 + Math.random() * 18; c.spread = Math.random() * .5; carpetBurning++; }
+  function outCell(c, burnt){ if(c.t < 0) return; c.t = -1; carpetBurning--; c.heat = 0; if(burnt){ c.burnt = true; charAt(c); } }
+  const _cm = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _cs = V(), _cp = V();
+  function charAt(c){ if(charN >= carpet.length) return; _cm.compose(_cp.set(c.x, .004 + (charN % 7) * .0004, c.z), _cq.setFromAxisAngle(V(0, 1, 0), c.seed), _cs.set(1, 1, 1)); charMesh.setMatrixAt(charN++, _cm); charMesh.count = charN; charMesh.instanceMatrix.needsUpdate = true; }
+  function douseCarpet(eye, aim, range, k){ for(const c of carpet){ if(c.t < 0) continue; const to = V(c.x - eye.x, .2 - eye.y, c.z - eye.z), d = to.length(); if(d > range) continue; to.normalize(); if(to.dot(aim) > .9){ c.douse = (c.douse || 0) + k; if(c.douse > 1) outCell(c, true); } } }
+  let carpetTick = 0;
+  function updateCarpet(dt){
+    if(!carpetMesh) return;
+    carpetTick -= dt; const tick = carpetTick <= 0; if(tick) carpetTick = .5;
+    const seeds = carpetMesh.geometry.attributes.aSeed, ops = carpetMesh.geometry.attributes.aOp;
+    let n = 0;
+    for(const c of carpet){
+      if(c.t < 0){ if(c.heat > 0) c.heat = Math.max(0, c.heat - dt * .03); continue; }
+      c.t += dt;
+      if(sprinkling){ c.douse = (c.douse || 0) + dt * (roomAlight > .35 ? .01 : .3); if(c.douse > 1){ outCell(c, true); continue; } }
+      if(c.t >= c.life){ outCell(c, true); continue; }
+      const grow = Math.min(1, c.t / 4) * Math.min(1, (c.life - c.t) / 5);
+      if(tick){ // (the fire creeps to the patches next to it, and warms whatever's standing on it)
+        for(const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]){ const o = cellNear(c.x + dx * CELL, c.z + dz * CELL); if(o && o.t < 0 && !o.burnt){ o.heat += .09 * grow; if(o.heat >= 1) lightCell(o); } }
+        for(const it of items){ if(it.fire || it.gone || !it.body || it.tool) continue; const p = it.body.translation(); if(Math.abs(p.x - c.x) < CELL && Math.abs(p.z - c.z) < CELL && p.y < 1.2){ it.heat = (it.heat || 0) + .14 * grow * Math.max(.3, flamOf(it.p)); if(it.heat >= 1) ignite(it); } }
+      }
+      if(n < CARPET_MAX){
+        const fr = k => (Math.sin(c.seed * k) * 43758.5) % 1, r1 = Math.abs(fr(7.3)), r2 = Math.abs(fr(3.1)); // (each patch its own height and width, so it's a blaze, not a row of tents)
+        const h = (.45 + r1 * 1.1 + Math.sin(fireTime.value * 1.3 + c.seed) * .15) * grow * 1.25;
+        _cm.compose(_cp.set(c.x + Math.sin(c.seed * 3) * .3, 0, c.z + Math.cos(c.seed * 5) * .3), _cq.identity(), _cs.set(CELL * (1.3 + r2 * .8) * Math.max(.2, grow), Math.max(.05, h), 1));
+        carpetMesh.setMatrixAt(n, _cm); seeds.array[n] = c.seed; ops.array[n] = Math.min(1, grow * 1.2); n++;
+      }
+    }
+    carpetMesh.count = n; carpetMesh.instanceMatrix.needsUpdate = true; seeds.needsUpdate = true; ops.needsUpdate = true;
+    if(n && Math.random() < dt * 2) noise(.25, 600 + Math.random() * 400, 400, .04 + Math.min(.12, n * .002), .6); // (the roar of it)
+    if(tick) roomAlight = roomFire();
+  }
+  // how much of the worst room is alight: its floor patches burning, and the floor under whatever's burning in it
+  let roomAlight = 0;
+  function roomFire(){
+    let best = 0;
+    for(const R0 of roomsOf()){
+      let tot = 0, on = 0;
+      for(const c of carpet){ if(c.room !== R0) continue; tot++; let lit = c.t >= 0; if(!lit) for(const it of burning){ const p = centre(it); if(Math.hypot(p.x - c.x, p.z - c.z) < it.r + .6){ lit = true; break; } } if(lit) on++; }
+      if(tot) best = Math.max(best, on / tot);
+    }
+    return best;
+  }
+
   /* ---------- the flamethrower's tank: throw it on a fire and, after a second of hissing, it goes up. Everything around it with it ---------- */
   function updateTank(dt){
     const ly = lying.flamer; if(!ly || ly.parked || !ly.body) return;
@@ -1923,7 +2001,7 @@ export function makePhysics(ctx){
     // (and everything that'll burn, in the room around it, catches)
     const R0 = 9;
     for(const it of items.slice().sort((a, b) => centre(a).distanceTo(at) - centre(b).distanceTo(at))){ if(!it.body || it.gone || it.fire) continue; if(centre(it).distanceTo(at) < R0 && flamOf(it.p) > .2) ignite(it); }
-    bill(2500); say('That was a full tank.', 2200);
+    heatCarpet(at, 4, 1.2); bill(2500); say('That was a full tank.', 2200);
   }
 
   /* ---------- each frame ---------- */
@@ -1935,7 +2013,7 @@ export function makePhysics(ctx){
     if(meterT > 0){ meterT -= dt; if(meterT <= 0) meter.hidden = true; }
     updateTool(dt); updateFx(dt); updateBill(dt); updateHoldTools(dt); updateGuns(dt); updateShots(dt); updateRacks();
     if(!live) return;
-    updateFire(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
+    updateFire(dt); updateCarpet(dt); updateSprinklers(dt); updateSmoking(dt); updateWater(dt);
     for(const ly of Object.values(lying)){ const g = model(ly.tool); if(g.parent !== office.root) continue; const t = ly.body.translation(), q = ly.body.rotation(), v = ly.body.linvel(); g.position.set(t.x, t.y, t.z); g.quaternion.set(q.x, q.y, q.z, q.w); fastCheck(ly.body, ly, Math.hypot(v.x, v.y, v.z)); } // (the tools lying about)
     updateGrenades(dt); updateTank(dt);
     moveHeld(dt);
@@ -1971,7 +2049,7 @@ export function makePhysics(ctx){
     holding: () => !!held, holdingTool: () => !!(held && held.tool), holdingBat: () => !!(held && held.tool),
     _wakeAll(){ for(const it of items) if(!it.stuck && it.body){ detach(it); it.body.wakeUp(); } }, // (for testing: everything at once)
     _items: () => items,
-    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, racks, state: () => ({ burnt, flammable, sprinkling, smokeLevel: +smokeLevel.toFixed(2), burning: burning.size }), shoot, fire, tool, press: on => { pressing = on; }, shots, ray: () => new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), vec: (x, y, z) => V(x, y, z) }) : null,
+    _dbg: debug ? () => ({ ignite, putOut, shortCircuit, powerTrip, powerReset, breakFixture, hitFixtures, breakPanel, hitPanel, ceilingHit, popLight, dropTile, shatter, hurt, deform, explode, reveal, bill, startSprinklers, takeTool, useTool, wieldKeyboard, crumble, items, fixtures, panelBy, racks, state: () => ({ burnt, flammable, sprinkling, carpet: carpetBurning, cells: carpet.length, room: +roomAlight.toFixed(2), smokeLevel: +smokeLevel.toFixed(2), burning: burning.size }), shoot, fire, tool, press: on => { pressing = on; }, shots, ray: () => new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())), vec: (x, y, z) => V(x, y, z) }) : null,
     _world: () => world,
     // how far along this ray the nearest thing you could pick up (or shove) is: null if there's none in reach
     aim(ray){ if(held) return null; const h = pickThing(ray), rk = pickRack(ray); const d = Math.min(h ? h.d : 1e9, rk ? rk.d : 1e9); return d < 1e9 ? d : null; },
