@@ -180,7 +180,7 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   a huge blast that sets everything round it alight.
   Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
   slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
-  (only once it's out of control: three quarters of what'll burn in the office burnt or burning) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
+  (only once it's a big fire: a good part of the office alight at once; they stop as soon as it's out) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
   slippery for a minute; a real inferno is too much for them till it's burnt itself down). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
   A grenade can set loose paper and plants alight, not much else.
   Electricity: throw a drink over a computer and it sparks and smokes; three and it catches fire, and the power may

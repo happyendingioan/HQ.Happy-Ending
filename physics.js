@@ -1420,7 +1420,7 @@ export function makePhysics(ctx){
     [/^(computer|horizontal|printer|desk_phone|desklamp)/, .55], [/^(file_cabinet|vending)/, .12], [/^(mug|glass|pen)/, .05]];
   const flamOf = p => p.flam != null ? p.flam : (p.flam = (FLAM.find(([r]) => r.test(p.m)) || [0, .5])[1]);
   const burning = new Set();
-  const MAX_FIRES = touch ? 10 : 32; // (enough to burn the whole office down)
+  const MAX_FIRES = touch ? 14 : 48; // (enough to burn the whole office down)
   let smokeLevel = 0, burnt = 0, flammable = 0;
   function ignite(it){
     if(it.fire || it.gone || !it.body || burning.size >= MAX_FIRES || flamOf(it.p) < .1) return false;
@@ -1471,8 +1471,8 @@ export function makePhysics(ctx){
       F.spread -= dt;
       if(F.spread <= 0){ // (it warms up whatever's near it; close enough, long enough, and that goes up too)
         F.spread = .25;
-        const c = centre(it), R0 = it.r + 1.1;
-        for(const o of items){ if(o === it || o.fire || o.gone || !o.body) continue; const d = centre(o).distanceTo(c); if(d < R0){ o.heat = (o.heat || 0) + .25 * .45 * flamOf(o.p) * (1 - d / R0) * (blowing && blowing.has(o) ? 3 : 1); if(o.heat >= 1) ignite(o); } }
+        const c = centre(it), R0 = it.r + 1.5 + Math.min(1.5, F.t * .08); // (the longer it burns, the further its heat reaches)
+        for(const o of items){ if(o === it || o.fire || o.gone || !o.body) continue; const d = centre(o).distanceTo(c); if(d < R0){ o.heat = (o.heat || 0) + .25 * 1.1 * Math.max(.35, flamOf(o.p)) * (1 - d / R0 * .8) * (blowing && blowing.has(o) ? 3 : 1); if(o.heat >= 1) ignite(o); } }
         const near = Math.hypot(c.x - player.x, c.z - player.z); if(near < 1.1 && Math.random() < .4) say(pickHot(), 1200);
       }
       hurt(it, it.hpMax / F.life * dt * .9, null, true);
@@ -1483,8 +1483,8 @@ export function makePhysics(ctx){
     // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
     // (no alarm till it's out of control: most of what'll burn in the office burnt or burning, and a big fire still going)
     if(!flammable) flammable = Math.max(20, items.filter(o => !o.piece && !o.tool && o.p.mass > 1 && flamOf(o.p) > .25).length);
-    const gone = (burnt + burning.size) / flammable;
-    smokeLevel = Math.max(0, smokeLevel + dt * (gone > .75 && burning.size >= Math.min(12, MAX_FIRES * .5) ? .08 : -.01));
+    const big = burning.size >= Math.min(MAX_FIRES * .8, Math.max(12, flammable * .4)); // (a big fire: a good part of the room alight at once)
+    smokeLevel = Math.max(0, smokeLevel + dt * (big ? .2 : -.05));
     if(smokeLevel > 1 && !sprinkling) startSprinklers();
   }
   const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];
@@ -1534,7 +1534,7 @@ export function makePhysics(ctx){
     }
     if(!sprinkling){ if(wetT > 0) wetT -= dt; if(rain) rain.visible = false; return; }
     sprinkleT += dt; wetT = 60; smokeLevel = Math.max(0, smokeLevel - dt * .05);
-    if(burning.size === 0 && sprinkleT > 15){ sprinkling = false; alarmT = 4; say('The sprinklers have stopped. Everything is very wet.', 2600); }
+    if(burning.size === 0 && sprinkleT > 2){ sprinkling = false; smokeLevel = 0; alarmT = 4; say('The sprinklers have stopped. Everything is very wet.', 2600); }
     if(Math.random() < dt * 4) noise(.3, 1200, 600, .04, .5);
     const a = rain.geometry.attributes.position, D = rain.userData.drops, top = (office.wallH || 2.7) - .05;
     for(let i = 0; i < D.length; i++){
