@@ -352,7 +352,7 @@ export function makeEggs(E){
   }
   // what's in it: drawn in centimetres, looking down into the crate (70 x 44 inside), the big things at the bottom
   const S = (s, f, extra = '') => `fill="${f}" ${s ? `stroke="${s}" stroke-width=".25"` : ''} ${extra}`;
-  const TOOLS = ['bat', 'axe', 'blunderbuss', 'grenade', 'extinguisher']; // (things for wrecking the office: physics.js)
+  const TOOLS = ['bat', 'axe', 'blunderbuss', 'grenade', 'extinguisher', 'lighter']; // (things for wrecking the office: physics.js)
   const CRATE = [
     { id: 'sombrero', x: 17, y: 22, r: -8, act: 'hat', name: 'A massive sombrero', note: 'From the 2017 Christmas party. Nobody remembers why.',
       art: `<circle r="19" ${S('#a8782a', '#d9a84a')}/><circle r="16.5" fill="none" stroke="#c4161c" stroke-width="1.2"/><circle r="15" fill="none" stroke="#2a8a3a" stroke-width=".7" stroke-dasharray="2 1.5"/><circle r="7" ${S('#a8782a', '#c99a40')}/><circle r="4.5" fill="#d9a84a"/><circle r="7.6" fill="none" stroke="#c4161c" stroke-width="1"/>` },
@@ -401,6 +401,8 @@ export function makeEggs(E){
       art: `<ellipse rx="2.6" ry="3.4" ${S('#2c3618', '#5a6b2e')}/><path d="M-2.4 -1 H2.4 M-2.6 1 H2.6 M0 -3.3 V3.3" stroke="#3a4720" stroke-width=".35"/><rect x="-1" y="-4.6" width="2" height="1.4" fill="#8a8d90"/><path d="M1 -4.4 L3.6 -2.6 L3.2 -1" stroke="#8a8d90" stroke-width=".5" fill="none"/><circle cx="-1.8" cy="-5" r="1.1" fill="none" stroke="#c9ccd0" stroke-width=".35"/>` },
     { id: 'extinguisher', x: 8, y: 9, r: 70, act: 'extinguisher', name: 'A fire extinguisher', note: 'It should be on the wall. Somebody used it as a doorstop.',
       art: `<rect x="-3.2" y="-9" width="6.4" height="17" rx="2.4" ${S('#7a0d10', '#c4161c')}/><rect x="-2.4" y="-2" width="4.8" height="4" fill="#f4f2ea"/><rect x="-1" y="-11.2" width="2" height="2.4" fill="#222"/><path d="M1 -10.5 Q5 -10 4.5 -5" stroke="#222" stroke-width=".8" fill="none"/>` },
+    { id: 'lighter', x: 54, y: 15, r: -30, act: 'lighter', name: 'A cigarette lighter', note: 'Confiscated at the Christmas party. Hold the button down to light things.',
+      art: `<rect x="-1.9" y="-3" width="3.8" height="7.4" rx="1" ${S('#8a0f14', '#d8262c')}/><rect x="-1.9" y="-4.9" width="3.8" height="2" rx=".3" fill="#b9bec4" stroke="#6b7076" stroke-width=".25"/><rect x="-1.3" y="-5.7" width="1.4" height=".9" rx=".3" fill="#2a2a2e"/><circle cx="1" cy="-5.1" r=".55" fill="#6b7076"/><rect x="-1.3" y="-1.6" width=".7" height="4.8" rx=".3" fill="#f6a0a3" opacity=".5"/>` },
     { id: 'keys', x: 31, y: 18, r: 25, act: 'keys', name: 'A bunch of keys', note: 'One of them is labelled "DO NOT".',
       art: `<circle r="1.4" fill="none" stroke="#c9ccd0" stroke-width=".4"/><g fill="#c9a227"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3.4"/></g><g fill="#c9ccd0" transform="rotate(50)"><circle cx="0" cy="3.2" r="1.1"/><rect x="-.3" y="4" width=".6" height="3"/></g><g fill="#c9a227" transform="rotate(-55)"><circle cx="0" cy="3.2" r="1"/><rect x="-.3" y="4" width=".6" height="2.8"/></g><rect x="1.2" y="-4.2" width="2.6" height="3.6" rx=".3" fill="#ffd21a" transform="rotate(-20)"/>` },
   ];
