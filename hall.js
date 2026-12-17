@@ -942,7 +942,8 @@ function buildHall(){
   /* ---------- picking things up, throwing them, shoving the desks about, the bat (physics.js) ---------- */
   try{
     phys = makePhysics({ THREE, office, camera, player, hallEl, scene, touch: touchFirst, noise, blip, say: (t, ms) => hallGame && hallGame.say(t, ms), game: () => hallGame,
-      jumpY: () => jump.y, lockMouse: () => lockMouse(), seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
+      jumpY: () => jump.y, lockMouse: () => lockMouse(), locked: () => locked(), // (and the kick of a gun: the view jumps up, and mostly comes back)
+      recoil: a => { look.pitch = Math.min(1.45, look.pitch + a); target.pitch = Math.min(1.45, target.pitch + a * .3); }, seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
   }catch(e){ console.warn('No physics', e); }
   const centreRay = e => { if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray; };
   const handsFull = () => !!(hallGame && hallGame.held);

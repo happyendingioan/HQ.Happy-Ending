@@ -345,11 +345,12 @@ export function makePhysics(ctx){
   const ui = document.createElement('div'); ui.id = 'hallPhysUI'; ui.hidden = true; hallEl.append(ui);
   const btn = document.createElement('button'); btn.id = 'hallPhysBtn'; btn.hidden = true; btn.textContent = 'Put down'; hallEl.append(btn);
   btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); putDown(); });
+  document.addEventListener('pointerlockchange', () => refreshUI()); // (the gun's hint changes with it)
   function refreshUI(){
     ui.hidden = !held; btn.hidden = !(held && touch);
     if(!held) return;
     if(held.tool){
-      const t = TOOLS[held.tool], use = t.kind === 'gun' ? 'fire' : t.kind === 'throw' ? 'throw it' : 'swing';
+      const t = TOOLS[held.tool], use = t.kind === 'gun' ? (ctx.locked && !ctx.locked() ? 'aim (then click to fire)' : 'fire') : t.kind === 'throw' ? 'throw it' : 'swing';
       ui.textContent = touch ? `${t.name} · tap to ${use}` : `${t.name} · click to ${use}${t.kind === 'throw' ? '' : ' · right click or G to throw it'} · Q to put it ${t.kind === 'throw' ? 'back' : 'down'}`;
       btn.textContent = t.kind === 'throw' ? 'Put it back' : 'Drop it'; return;
     }
@@ -462,7 +463,7 @@ export function makePhysics(ctx){
   const TOOLS = {
     bat: { name: 'Baseball bat', the: 'the bat', kind: 'swing', len: .84, mass: 1, speed: 15, eff: 2, swing: .24, harm: 1 },
     axe: { name: 'Fire axe', the: 'the axe', kind: 'swing', len: .8, mass: 2.4, speed: 13, eff: 3, swing: .32, harm: 2.6, chop: true },
-    blunderbuss: { name: 'Blunderbuss', the: 'the blunderbuss', kind: 'gun', len: .9, mass: 4, reload: 1.3, shot: 10, spread: .12 },
+    blunderbuss: { name: 'Blunderbuss', the: 'the blunderbuss', kind: 'gun', len: .9, mass: 4, reload: 1, shot: 16, spread: .07, push: 9, harm: 45, blast: 1.6 },
     grenade: { name: 'Grenade', the: 'the grenade', kind: 'throw', len: .1, mass: .45, fuse: 2.6, radius: 4.5 },
   };
   const tool = () => held && held.tool ? TOOLS[held.tool] : null;
@@ -509,7 +510,7 @@ export function makePhysics(ctx){
     swing = null; swingQueued = false; reloadT = 0;
     if(ctx.lockMouse) ctx.lockMouse(); // (these are best with the mouse steering: shooter-style)
     const t = TOOLS[kind];
-    say(t.kind === 'gun' ? (touch ? 'Tap to fire.' : 'Click to fire. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
+    say(t.kind === 'gun' ? (touch ? 'Tap to fire: it shoots straight ahead.' : 'Click to fire: it shoots where the dot is. It takes a moment to reload.') : t.kind === 'throw' ? (touch ? 'Tap to throw it. Then run.' : 'Click to throw it. Then run.') : (touch ? 'Tap to swing.' : 'Click to swing. Right click (or G) to throw it.'), 2600);
     return true;
   }
   const takeBat = () => takeTool('bat');
@@ -543,7 +544,10 @@ export function makePhysics(ctx){
   function useTool(ray){
     const t = tool(); if(!t) return;
     if(t.kind === 'swing') startSwing();
-    else if(t.kind === 'gun') fire(ray);
+    else if(t.kind === 'gun'){ // (shooter-style only: it fires straight down the middle of the screen. With the mouse free, a click just takes you into it)
+      if(!touch && ctx.locked && !ctx.locked()){ if(ctx.lockMouse) ctx.lockMouse(); return; }
+      fire(new THREE.Ray(camera.getWorldPosition(V()), camera.getWorldDirection(V())));
+    }
     else if(t.kind === 'throw') throwGrenade(ray.direction.clone());
   }
   // its pose in your hands, in the camera's frame: th sweeps right (+) to left (-), el lifts it
@@ -571,7 +575,7 @@ export function makePhysics(ctx){
     if(t.kind === 'gun'){ // held at the hip, pointing where you're looking; it kicks when it fires
       reloadT = Math.max(0, reloadT - dt); kick = Math.max(0, kick - dt * 4);
       const k = kick * kick, rl = reloadT > 0 ? Math.sin(Math.min(1, (t.reload - reloadT) / t.reload) * Math.PI) : 0; // (tipped down while it reloads)
-      toolPose(-.38, .1 + k * .55 - rl * .5, V(.3, -.3 + k * .04 - rl * .05, -.2 + k * .1)); // (from the side, so you can see it: the muzzle up by the middle of the screen)
+      toolPose(-.12, .03 + k * .6 - rl * .5, V(.2, -.25 + k * .05 - rl * .05, -.28 + k * .12)); // (low on the right, pointing straight ahead, like a shooter's)
       return;
     }
     if(t.kind === 'throw'){ toolPose(.15, 1.35 + Math.sin(now / 500) * .03, V(.22, -.24, -.36)); return; }
@@ -639,36 +643,45 @@ export function makePhysics(ctx){
   function fire(ray){
     const t = TOOLS.blunderbuss;
     if(reloadT > 0){ blip(900, 700, .03, .05); return; } // (click: still reloading)
-    reloadT = t.reload; kick = 1; shake(.06, .25);
-    noise(.7, 3200, 120, .75, .7); blip(85, 35, .3, .3); setTimeout(() => noise(.25, 900, 2400, .08, 2), 650); setTimeout(() => blip(500, 900, .05, .08), 1000); // (the bang, then the reload)
+    reloadT = t.reload; kick = 1; shake(.1, .3); if(ctx.recoil) ctx.recoil(.09);
+    noise(.9, 3600, 90, .95, .6); blip(70, 30, .4, .4); noise(.15, 6000, 3000, .4, 2); setTimeout(() => noise(.25, 900, 2400, .08, 2), 650); setTimeout(() => blip(500, 900, .05, .08), 1000); // (the bang, then the reload)
     const g = model('blunderbuss'); g.updateMatrixWorld();
     const muzzle = g.localToWorld(V(0, .92, 0));
-    fireball(muzzle, .16, .09); puff(muzzle, 4, .08, 1.4);
+    fireball(muzzle, .35, .1); puff(muzzle, 6, .12, 1.6); sparks(muzzle, 10); flashScreen(.12);
     start(true).catch(() => {});
     if(!live) return;
     const eye = camera.getWorldPosition(V()), aim = ray.direction.clone().normalize(), from = V(player.x, 0, player.z);
     const pairs = [], hits = new Map(), gm = game();
     for(let i = 0; i < t.shot; i++){
       const d = aim.clone().add(V((Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread, (Math.random() - .5) * t.spread)).normalize();
-      const h = world.castRayAndGetNormal(new R.Ray(eye, d), 30, true, undefined, undefined, undefined, playerBody);
+      const h = world.castRayAndGetNormal(new R.Ray(eye, d), 40, true, undefined, undefined, undefined, playerBody);
       const dist = h ? (h.timeOfImpact ?? h.toi) : 30, at = eye.clone().addScaledVector(d, dist);
       pairs.push([muzzle, at]);
       if(!h) continue;
       const it = byHandle.get(h.collider.handle), vel = d.clone().multiplyScalar(9);
-      if(gm && gm.knockNear) gm.knockNear(at, .2, vel, from);
-      booksThisSwing = 0; knockBooks(at, .12, vel);
+      if(gm && gm.knockNear) gm.knockNear(at, .3, vel, from);
+      booksThisSwing = 0; knockBooks(at, .2, vel);
       if(!it){ hole(at, V(h.normal.x, h.normal.y, h.normal.z)); dentAt(at, d, .5); puff(at, 1, .03, .6); continue; }
       if(it.gone) continue;
       if(!hits.has(it)) hits.set(it, { n: 0, at, d }); hits.get(it).n++;
       if(!it.tool) detach(it);
       if(it.stuck){ it.stuck = false; it.body.setBodyType(R.RigidBodyType.Dynamic, true); }
-      const j = 3.2; it.body.applyImpulseAtPoint({ x: d.x * j, y: d.y * j + .6, z: d.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now(); it.thrownFrom = from;
+      const j = t.push * (dist < 6 ? 1 : 6 / dist); it.body.applyImpulseAtPoint({ x: d.x * j, y: d.y * j + j * .2, z: d.z * j }, { x: at.x, y: at.y, z: at.z }, true); it.kicked = performance.now(); it.thrownFrom = from; // (less at a distance)
     }
     for(const [it, { n, at, d }] of hits){
       if(it.tool) continue;
-      thwack(it, n * 3.2 / it.p.mass); if(n >= 2) smashGlass(it);
-      dentAt(at, d, .4 * n, it);
-      hurt(it, 14 * n, d);
+      thwack(it, n * t.push / it.p.mass); smashGlass(it);
+      dentAt(at, d, Math.min(2, .5 * n), it);
+      hurt(it, t.harm * n * Math.min(1, 6 / Math.max(1, at.distanceTo(eye))), d);
+    }
+    // right up close, the blast itself shoves everything in front of the muzzle
+    for(const it of items){
+      if(!it.body || it.gone || it.tool) continue;
+      const c = centre(it), to = c.clone().sub(eye), dist = to.length(); if(dist > t.blast) continue;
+      to.normalize(); if(to.dot(aim) < .7) continue;
+      const f = 1 - dist / t.blast, j = Math.min(it.p.mass * 12, 40 * f);
+      detach(it); it.body.applyImpulse({ x: to.x * j, y: to.y * j + j * .3, z: to.z * j }, true); it.kicked = performance.now(); it.thrownFrom = from;
+      hurt(it, 120 * f, to);
     }
     tracers(pairs);
   }
