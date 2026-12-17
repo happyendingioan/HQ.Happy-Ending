@@ -807,7 +807,7 @@ export function makePhysics(ctx){
     const gm = game(); if(gm && gm.knockNear) gm.knockNear(at, 3, V(0, 4, 0), from);
     for(const m of dentables()){ const box = new THREE.Box3().setFromObject(m), p = box.clampPoint(at, V()), d = p.distanceTo(at); if(d < 2.5) dent(m, p, p.clone().sub(at).normalize(), 2.2 * (1 - d / 2.5), .35); }
     // it sets things alight, knocks holes in the plaster wall, the cooler and the fuse box, and brings bits of the ceiling down
-    for(const it of items){ if(!it.body || it.gone || it.fire) continue; const d = centre(it).distanceTo(at); if(d < 1.6 && flamOf(it.p) > .4 && Math.random() < .7){ it.heat = 1; ignite(it); } }
+    for(const it of items){ if(!it.body || it.gone || it.fire) continue; const d = centre(it).distanceTo(at); if(d < 1.2 && flamOf(it.p) >= 1.5 && Math.random() < .3){ it.heat = 1; ignite(it); } } // (a grenade's a bang, not a fire: only loose paper and the like catch) }
     if(office.breakWall) for(const pn of office.breakWall.panels){ if(pn.gone) continue; const d = Math.hypot(pn.x - at.x, pn.y - at.y, pn.z - at.z); if(d < 2.4) hitPanel(pn, d < 1.3 ? 9 : 1.5, V(pn.x - at.x, 0, pn.z - at.z).normalize()); }
     hitFixtures(at, 2.5, 3);
     const ceil = office.wallH || 2.7;
@@ -976,7 +976,9 @@ export function makePhysics(ctx){
     if(!g.userData.dentOwn){ g = mesh.geometry = g.clone(); g.userData.dentOwn = true; g.userData.orig = g.attributes.position.array.slice(); }
     mesh.updateWorldMatrix(true, false);
     const inv = mesh.matrixWorld.clone().invert(), p = at.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv);
-    const a = g.attributes.position, o = g.userData.orig, depth = .045 * k, v = V();
+    // (sizes are in metres; the model's own units can be anything: a model drawn 100 times too small and scaled up would get dents 100 times too deep, the spikes)
+    const ws = mesh.getWorldScale(V()), sc = Math.max(1e-6, (Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3); R0 /= sc; cap /= sc;
+    const a = g.attributes.position, o = g.userData.orig, depth = .045 * k / sc, v = V();
     for(let i = 0; i < a.count; i++){
       v.fromBufferAttribute(a, i); const dist = v.distanceTo(p); if(dist > R0) continue;
       const f = Math.pow(1 - dist / R0, 2) * depth; v.addScaledVector(d, f);
@@ -991,8 +993,8 @@ export function makePhysics(ctx){
   // a thing takes a knock: it buckles where it was hit (its own shape, pushed in), well before it breaks
   function deform(it, at, dir, k){
     if(!it.p.holder || it.gone || FRAGILE.test(it.p.m) || k < .15) return;
-    const size = it.p.box.getSize(V()).length(), R0 = Math.min(.4, .1 + size * .18), cap = Math.min(.1, size * .12);
-    it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && !o.userData.glass && !o.userData.flame && !o.isSprite) dent(o, at, dir, Math.min(2.5, k) * Math.min(1, size), R0, true, cap); });
+    const size = it.p.box.getSize(V()).length(), R0 = Math.min(.3, .08 + size * .12), cap = Math.min(.04, size * .03); // (a dent, a bashed corner: not a new shape)
+    it.p.holder.traverse(o => { if(o.isMesh && !o.userData.crack && !o.userData.glass && !o.userData.flame && !o.isSprite) dent(o, at, dir, Math.min(1.2, k) * Math.min(1, size) * .6, R0, true, cap); });
     it.dents = (it.dents || 0) + 1; if(it.dents <= 8) bill(it.p.price ? priceOf(it.p) * .04 : 10);
   }
 
@@ -1001,7 +1003,37 @@ export function makePhysics(ctx){
     if(it.p.noBreak || it.tool || it.gone || it.p.mass < .25) return;
     it.hp -= dmg;
     const frac = Math.min(1, 1 - Math.max(0, it.hp) / (it.hpMax || 1)); if(frac > (it.billed || 0)){ bill(priceOf(it.p) * .7 * (frac - (it.billed || 0))); it.billed = frac; } // (the bill goes up as it gets worse)
+    if(!byFire && frac > .06 && /^couch/.test(it.p.m)) reveal(it); // (a good whack and what's down the back of the sofa falls out)
     if(it.hp <= 0 && !it.fire && !it.breaking){ it.breaking = true; setTimeout(() => shatter(it, dir), 0); } // (after the step: not while the world's busy. Burning things crumble instead)
+  }
+  // a model's separate parts (triangles joined by shared corners), merged down to at most maxN: null if it's all one piece
+  function islands(tris, maxN){
+    // (corners within 4 mm count as the same corner: the models aren't exact. A grid of 1 cm cells, looking in the cells around too)
+    const parent = [], cells = new Map(), E = .004, cell = x => Math.floor(x * 100);
+    const find = i => { while(parent[i] !== i){ parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    const join = (a, b) => { a = find(a); b = find(b); if(a !== b) parent[a] = b; };
+    tris.forEach((t, i) => {
+      parent[i] = i;
+      for(const v of t.v){
+        const cx = cell(v.x), cy = cell(v.y), cz = cell(v.z);
+        for(let dx = -1; dx <= 1; dx++) for(let dy = -1; dy <= 1; dy++) for(let dz = -1; dz <= 1; dz++){ const l = cells.get((cx + dx) + ',' + (cy + dy) + ',' + (cz + dz)); if(l) for(const [w, j] of l) if(Math.abs(w.x - v.x) < E && Math.abs(w.y - v.y) < E && Math.abs(w.z - v.z) < E) join(i, j); }
+        const k = cx + ',' + cy + ',' + cz; if(!cells.has(k)) cells.set(k, []); cells.get(k).push([v, i]);
+      }
+    });
+    const groups = new Map(); tris.forEach((t, i) => { const r = find(i); if(!groups.has(r)) groups.set(r, []); groups.get(r).push(t); });
+    if(groups.size < 2 || groups.size > 400) return null;
+    let ps = [...groups.values()].map(list => { const b = new THREE.Box3(); for(const t of list) for(const v of t.v) b.expandByPoint(v); return { list, b }; });
+    const vol = p => { const s = p.b.getSize(V()); return (s.x + .01) * (s.y + .01) * (s.z + .01); };
+    const gap = (a, b) => Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x) + Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y) + Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z);
+    // (a part inside or overlapping a much bigger one is part of it: a cushion's piping, a screen in its frame)
+    while(ps.length > maxN || ps.some(p => vol(p) < 2e-5)){
+      ps.sort((a, b) => vol(a) - vol(b)); const sm = ps.shift();
+      let best = null, bd = 1e9; const c = sm.b.getCenter(V());
+      for(const p of ps){ const d = gap(sm.b, p.b) * 10 + p.b.distanceToPoint(c) + 1e-3 / vol(p); if(d < bd){ bd = d; best = p; } }
+      if(!best){ ps.push(sm); break; }
+      best.list.push(...sm.list); best.b.union(sm.b);
+    }
+    return ps.length >= 2 ? ps.map(p => p.list) : null;
   }
   function shatter(it, dir){
     if(it.gone || !live) return;
@@ -1041,9 +1073,13 @@ export function makePhysics(ctx){
     else if(/^file_cabinet|^book_case|^vending/.test(n)) cuts = [['y', .34], ['y', .67]];
     else if(/^plant/.test(n)) cuts = [['y', .4]];
     else if(!FRAGILE.test(n)){ const ax = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z'; cuts = [[ax, .5]]; }
-    if(cuts){
+    // first choice: the parts it's made of (a sofa's cushions, arms and back; a chair's seat, back and legs): bits of the model
+    // that don't share a corner. Little bits join the nearest bigger one, down to a handful of pieces
+    const parts = !FRAGILE.test(n) && islands(tris, /^computer_monitor|^computer_keyboard|^computer_mouse/.test(n) ? 2 : Math.max(2, Math.min(touch ? 4 : 6, Math.round(2 + size.length() * 1.6))));
+    if(parts){ parts.forEach((list, k) => { for(const t of list) t.k = k; }); cuts = null; }
+    else if(cuts){
       for(const t of tris){ let k = 0; cuts.forEach(([ax, at], i) => { if(t.ctr[ax] > b.min[ax] + (b.max[ax] - b.min[ax]) * at) k |= 1 << i; }); t.k = k; }
-    }else{ // (k-means on where the triangles are)
+    }else if(!parts){ // (k-means on where the triangles are)
       const k = touch ? 4 : 6;
       let ctrs = []; for(let i = 0; i < k; i++) ctrs.push(tris[Math.floor(Math.random() * tris.length)].ctr.clone());
       for(let iter = 0; iter < 5; iter++){
@@ -1081,9 +1117,9 @@ export function makePhysics(ctx){
       const pit = { p, out: true, loose: true, seats: [], home: { pos: wpos.clone(), q: bodyQ.clone() }, hp: 1, piece: true };
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(wpos.x, wpos.y, wpos.z).setRotation({ x: bodyQ.x, y: bodyQ.y, z: bodyQ.z, w: bodyQ.w }).setAngularDamping(.6).setLinearDamping(.15));
       const out = wpos.clone().sub(mid).setY(0); if(out.lengthSq() > 1e-6) out.normalize();
-      const kick = .5 + 1 / (1 + mass); // (they come apart, rather than fly apart)
+      const kick = .9 + 1.2 / (1 + mass); // (they come apart, rather than fly apart: an arm falls off, the back goes over)
       body.setLinvel({ x: lv.x + out.x * kick + (dir ? dir.x * 1.5 : 0), y: lv.y + Math.random() * kick, z: lv.z + out.z * kick + (dir ? dir.z * 1.5 : 0) }, true);
-      body.setAngvel({ x: (Math.random() - .5) * 6, y: (Math.random() - .5) * 6, z: (Math.random() - .5) * 6 }, true);
+      body.setAngvel({ x: out.z * 2.5 + (Math.random() - .5) * 3, y: (Math.random() - .5) * 2, z: -out.x * 2.5 + (Math.random() - .5) * 3 }, true); // (toppling outwards)
       // (pieces bump into everything but each other: lumps of the same thing start out overlapping, and a pile of them is slow)
       const cdesc = R.ColliderDesc.cuboid(Math.max(.006, size.x / 2 * .7), Math.max(.006, size.y / 2 * .7), Math.max(.006, size.z / 2 * .7)).setMass(mass).setFriction(.8).setRestitution(.1).setCollisionGroups(PIECE_GROUPS)
         .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(Math.max(15, mass * 40));
@@ -1301,7 +1337,7 @@ export function makePhysics(ctx){
     }
     for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
     // smoke builds up while things burn: enough and the alarm goes, and the sprinklers come on
-    smokeLevel = Math.max(0, smokeLevel + dt * (burning.size * .035 - .01));
+    smokeLevel = Math.max(0, smokeLevel + dt * (Math.max(0, burning.size - 3) * .03 - .01)); // (a thing or two burning: no alarm. A proper blaze: the sprinklers)
     if(smokeLevel > 1 && !sprinkling) startSprinklers();
   }
   const HOT = ['Ow, hot!', 'Hot, hot, hot.', 'Bit warm, that.'];

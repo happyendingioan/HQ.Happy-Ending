@@ -173,13 +173,13 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   its back, a computer's side panel off, a chair's seat off its base, a desk's top off its legs. Mugs and glasses smash.
   Keyboards: click one to pick it up and it's a weapon, like the bat. It loses keys with every hit and breaks after four.
   The damage bill (top left) adds up what you've broken, and remembers your worst day.
-  Hidden things: smash the sofa and there's a lighter in it; smash the vending machine (or its window) and a
+  Hidden things: give a sofa a couple of whacks and a lighter falls out of it; smash the vending machine (or its window) and a
   sledgehammer falls out; the tall filing cabinet has a leaf blower in it.
   Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
   slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
-  and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
+  (a proper blaze: four or more things alight) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
   slippery for a minute). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
-  Grenades start fires too.
+  A grenade can set loose paper and plants alight, not much else.
   Electricity: throw a drink over a computer and it sparks and smokes; three and it catches fire, and the power may
   trip. Smashing five monitors trips it too. Power off: the lights go out, the computers and the vending machine stop.
   The fuse box is on the wall by the kitchen door: E to reset it (or to flip the main switch yourself). Smash the
