@@ -1469,7 +1469,7 @@ export function makePhysics(ctx){
       for(const c of it.char) c.m.color.copy(c.c).lerp(CHAR, Math.min(1, k * 1.4));
       F.puff -= dt; if(F.puff <= 0){ F.puff = .3; const c = centre(it); c.y += it.r * .6; puffDark(c); if(Math.random() < .5) noise(.06, 1500 + Math.random() * 2500, 800, .05, 3); }
       F.spread -= dt;
-      if(F.spread <= 0){ // (it warms up whatever's near it; close enough, long enough, and that goes up too)
+      if(F.spread <= 0 && !sprinkling){ // (it warms up whatever's near it; close enough, long enough, and that goes up too)
         F.spread = .25;
         const c = centre(it), R0 = it.r + 1.5 + Math.min(1.5, F.t * .08); // (the longer it burns, the further its heat reaches)
         heatCarpet(c, it.r + .5, .07 * Math.min(1, F.t / 5));
@@ -1477,7 +1477,7 @@ export function makePhysics(ctx){
         const near = Math.hypot(c.x - player.x, c.z - player.z); if(near < 1.1 && Math.random() < .4) say(pickHot(), 1200);
       }
       hurt(it, it.hpMax / F.life * dt * .9, null, true);
-      if(sprinkling){ F.douse += dt * (roomAlight > .35 ? .04 : .6); if(F.douse > 3 + Math.random() * 6){ putOut(it); continue; } } // (an inferno's too much for them: they only win once it's burnt itself down)
+      if(sprinkling){ F.douse += dt; if(F.douse > 2 + Math.random() * 6){ putOut(it); continue; } } // (they soak it: a few seconds and it's out)
       if(F.t >= F.life){ crumble(it); }
     }
     for(const it of items) if(it.heat > 0 && !it.fire) it.heat = Math.max(0, it.heat - dt * .04); // (things cool down again, slowly)
@@ -1953,10 +1953,10 @@ export function makePhysics(ctx){
     for(const c of carpet){
       if(c.t < 0){ if(c.heat > 0) c.heat = Math.max(0, c.heat - dt * .03); continue; }
       c.t += dt;
-      if(sprinkling){ c.douse = (c.douse || 0) + dt * (roomAlight > .35 ? .01 : .3); if(c.douse > 1){ outCell(c, true); continue; } }
+      if(sprinkling){ c.douse = (c.douse || 0) + dt * (.15 + (c.seed % 1) * .35); if(c.douse > 1){ outCell(c, true); continue; } }
       if(c.t >= c.life){ outCell(c, true); continue; }
       const grow = Math.min(1, c.t / 4) * Math.min(1, (c.life - c.t) / 5);
-      if(tick){ // (the fire creeps to the patches next to it, and warms whatever's standing on it)
+      if(tick && !sprinkling){ // (the fire creeps to the patches next to it, and warms whatever's standing on it; not in the wet)
         for(const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]){ const o = cellNear(c.x + dx * CELL, c.z + dz * CELL); if(o && o.t < 0 && !o.burnt){ o.heat += .09 * grow; if(o.heat >= 1) lightCell(o); } }
         for(const it of items){ if(it.fire || it.gone || !it.body || it.tool) continue; const p = it.body.translation(); if(Math.abs(p.x - c.x) < CELL && Math.abs(p.z - c.z) < CELL && p.y < 1.2){ it.heat = (it.heat || 0) + .14 * grow * Math.max(.3, flamOf(it.p)); if(it.heat >= 1) ignite(it); } }
       }

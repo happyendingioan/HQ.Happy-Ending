@@ -185,7 +185,7 @@ PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
   Fire: hold the lighter to something (hold the button down). Paper, plants and sofas go up fast, desks and chairs
   slower, metal hardly at all. It spreads to whatever's near, blackens things, and they crumble to ash. Enough smoke
   (only once it's a big fire: about half a room ablaze, floor and all; they stop as soon as it's out) and the fire alarm goes and the sprinklers come on (they put fires out, short the computers, and leave the floor
-  slippery for a minute; a real inferno is too much for them till it's burnt itself down). The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
+  slippery for a minute). They're effective: a few seconds and things are out, and nothing new catches in the wet. The fire extinguisher (lost property) puts fires out (hold the button; it pushes you back).
   A grenade can set loose paper and plants alight, not much else.
   Electricity: throw a drink over a computer and it sparks and smokes; three and it catches fire, and the power may
   trip. Smashing five monitors trips it too. Power off: the lights go out, the computers and the vending machine stop.
