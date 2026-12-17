@@ -443,7 +443,7 @@ export function makeGame(ctx){
   const FR = {}, DG = {};
   for(const k of ['kitchen', 'bathroom']){
     const r = ctx.office.rooms[k], g = new THREE.Group(), c = Math.cos(r.ry), s = Math.sin(r.ry), lx = DOORS[k], lz = FZ;
-    g.rotation.y = r.ry; g.position.set(r.x - (lx * c + lz * s), 0, r.z - (-lx * s + lz * c)); root.add(g); g.updateMatrixWorld(true); FR[k] = g;
+    g.rotation.y = r.ry; g.position.set(r.x - (lx * c + lz * s), 0, r.z - (-lx * s + lz * c)); root.add(g); g.updateMatrixWorld(true); FR[k] = g; g.userData.room = true; // (room: solid to physics.js even while it's hidden)
     const d = new THREE.Group(); d.position.copy(g.position); d.rotation.y = r.ry; root.add(d); DG[k] = d; // (its door: always there, the room only when you could see into it)
   }
   const toLocal = (k, x, z) => { const g = FR[k], c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y), dx = x - g.position.x, dz = z - g.position.z; return [dx * c - dz * s, dx * s + dz * c]; };
@@ -453,7 +453,7 @@ export function makeGame(ctx){
   const doors = {};
   for(const [k, x] of Object.entries(DOORS)){
     cur = DG[k];
-    const pivot = new THREE.Group(); pivot.position.set(x + DWID / 2, 0, FZ - .02); cur.add(pivot);
+    const pivot = new THREE.Group(); pivot.position.set(x + DWID / 2, 0, FZ - .02); cur.add(pivot); pivot.userData.noPhys = true; // (it swings: not part of the solid room)
     add(new THREE.BoxGeometry(DWID, DHT, .05), doorMat, -DWID / 2, DHT / 2, 0, 0, 0, 0, pivot);
     add(new THREE.BoxGeometry(.03, .16, .03), M.steel, -DWID + .1, 1.0, -.04, 0, 0, 0, pivot);
     for(const s of [-1, 1]) add(new THREE.BoxGeometry(.08, DHT + .08, .1), M.trim, x + s * (DWID / 2 + .04), (DHT + .08) / 2, FZ - .02);
@@ -605,7 +605,7 @@ export function makeGame(ctx){
   const fridge = new THREE.Group(); fridge.position.set(K.x1 - .45, 0, K.z1 - .4); fridge.rotation.y = Math.PI; cur.add(fridge);
   const fbody = std('#e7e2d2', .35), finside = std('#f4f8fa', .5, { side: THREE.DoubleSide });
   add(new THREE.BoxGeometry(.75, 1.8, .04), fbody, 0, .9, -.33, 0, 0, 0, fridge);
-  for(const sx of [-1, 1]) add(new THREE.BoxGeometry(.04, 1.8, .7), fbody, sx * .355, .9, 0, 0, 0, 0, fridge);
+  for(const sx of [-1, 1]) add(new THREE.BoxGeometry(.04, 1.8, .7, 1, 24, 10), fbody, sx * .355, .9, 0, 0, 0, 0, fridge).userData.dent = true; // (dent: the bat leaves its mark: physics.js)
   add(new THREE.BoxGeometry(.75, .04, .7), fbody, 0, 1.78, 0, 0, 0, 0, fridge); add(new THREE.BoxGeometry(.75, .1, .7), fbody, 0, .05, 0, 0, 0, 0, fridge);
   add(new THREE.PlaneGeometry(.67, 1.66), finside, 0, .91, -.305, 0, 0, 0, fridge);
   for(const y of [.55, 1.0, 1.42]) add(new THREE.BoxGeometry(.66, .015, .6), std('#dfe9ee', .1, { transparent: true, opacity: .6 }), 0, y, 0, 0, 0, 0, fridge);
@@ -623,7 +623,7 @@ export function makeGame(ctx){
   tag(sandwich, 'sandwich');
   // the door: hinged on the left as you face it (the wall side), handle on the right, swinging out towards you, away from the worktop
   const fridgeDoor = new THREE.Group(); fridgeDoor.position.set(-.375, 0, .35); fridge.add(fridgeDoor);
-  add(new THREE.BoxGeometry(.75, 1.8, .06), fbody, .375, .9, .03, 0, 0, 0, fridgeDoor);
+  add(new THREE.BoxGeometry(.75, 1.8, .06, 12, 28, 1), fbody, .375, .9, .03, 0, 0, 0, fridgeDoor).userData.dent = true;
   add(new THREE.BoxGeometry(.03, .5, .04), M.steel, .7, 1.2, .08, 0, 0, 0, fridgeDoor);
   for(const y of [.4, .9, 1.35]) add(new THREE.BoxGeometry(.6, .06, .08), std('#dfe9ee', .2), .375, y, -.04, 0, 0, 0, fridgeDoor);
   tag(fridgeDoor, 'fridge');
@@ -632,18 +632,19 @@ export function makeGame(ctx){
   // two little round tables with chairs: sit down (E, or click a chair). Where they go: the office says (x, and how far in from the door wall)
   const TABLES = (ctx.office.rooms.kitchen.tables || [[K.x1 - 2.1, 3.0]]).map(([x, d]) => ({ x, z: K.z0 + d }));
   const CHAIRS = [];
-  for(const T of TABLES){
-    add(new THREE.CylinderGeometry(.45, .45, .04, 16), std('#e8e2d0', .4), T.x, .74, T.z);
-    add(new THREE.CylinderGeometry(.03, .03, .72, 8), M.steel, T.x, .36, T.z);
-    add(new THREE.CylinderGeometry(.22, .25, .02, 12), M.steel, T.x, .01, T.z);
+  for(const T of TABLES){ // (each a thing of its own: flip it, physics.js. T.g: where it is now)
+    const g = T.g = new THREE.Group(); g.position.set(T.x, 0, T.z); cur.add(g); g.userData.phys = { m: 'kitchen_table', name: 'the table', mass: 28, flip: true };
+    add(new THREE.CylinderGeometry(.45, .45, .04, 16), std('#e8e2d0', .4), 0, .74, 0, 0, 0, 0, g);
+    add(new THREE.CylinderGeometry(.03, .03, .72, 8), M.steel, 0, .36, 0, 0, 0, 0, g);
+    add(new THREE.CylinderGeometry(.22, .25, .02, 12), M.steel, 0, .01, 0, 0, 0, 0, g);
     for(const a of [.4, .4 + Math.PI / 2, .4 + Math.PI, .4 + Math.PI * 1.5]) CHAIRS.push({ x: T.x + Math.sin(a) * .72, z: T.z + Math.cos(a) * .72, heading: a });
   }
   CHAIRS.forEach((c, i) => {
-    const g = new THREE.Group(); g.position.set(c.x, 0, c.z); g.rotation.y = c.heading; cur.add(g);
-    add(new THREE.BoxGeometry(.4, .04, .4), std('#b8402e', .5), 0, .46, 0, 0, 0, 0, g);
+    const g = c.g = new THREE.Group(); g.position.set(c.x, 0, c.z); g.rotation.y = c.heading; cur.add(g); g.userData.phys = { m: 'kitchen_chair', name: 'the chair', mass: 5 };
+    const seat = add(new THREE.BoxGeometry(.4, .04, .4), std('#b8402e', .5), 0, .46, 0, 0, 0, 0, g);
     add(new THREE.BoxGeometry(.4, .4, .04), std('#b8402e', .5), 0, .68, .19, 0, 0, 0, g);
     for(const dx of [-.17, .17]) for(const dz of [-.17, .17]) add(new THREE.CylinderGeometry(.012, .012, .45, 6), M.steel, dx, .225, dz, 0, 0, 0, g);
-    tag(g, 'chair:' + i);
+    tag(seat, 'chair:' + i); // (the seat to sit on; the back to pick it up)
   });
   const CHAIRS_W = CHAIRS.map(c => { const [x, z] = toWorld('kitchen', c.x, c.z); return { x, z, heading: c.heading + FR.kitchen.rotation.y }; }); // (where you sit, in the world)
   // cupboards along the wall over the worktop
@@ -721,8 +722,12 @@ export function makeGame(ctx){
 
   // sitting at the table
   let seated = null;
+  // a kitchen chair that's been moved (physics.js): sit on it where it is, if it's on its feet
+  const chairOk = i => { const g = CHAIRS[i] && CHAIRS[i].g; if(!g) return true; const up = new THREE.Vector3(0, 1, 0).applyQuaternion(g.quaternion); return up.y > .9 && g.position.y < .1; };
   function sit(i){
-    const c = CHAIRS_W[i]; if(!c) return;
+    let c = CHAIRS_W[i]; if(!c) return;
+    if(!chairOk(i)) return say("Not on that: it's on its side.", 1800);
+    { const g = CHAIRS[i].g; if(g && Math.hypot(g.position.x - CHAIRS[i].x, g.position.z - CHAIRS[i].z) > .05){ const e = new THREE.Euler().setFromQuaternion(g.quaternion, 'YXZ'), [x, z] = toWorld('kitchen', g.position.x, g.position.z); c = { x, z, heading: e.y + FR.kitchen.rotation.y }; } }
     seated = c; player.x = c.x; player.z = c.z; player.heading = c.heading; // facing the table
     say(ctx.touch ? 'Take a seat. Walk to get up.' : 'Take a seat. Move (or E) to get up.');
   }
@@ -944,7 +949,7 @@ export function makeGame(ctx){
     if(unlocked.kitchen && inRect(K, x, z)){
       if(z > K.z1 - CD - .25 && x < CX1 + .2) return true;                        // the counter
       if(x > K.x1 - 1.0 && z > K.z1 - 1.0) return true;                          // the fridge
-      if(TABLES.some(T => Math.hypot(x - T.x, z - T.z) < .62)) return true;     // the tables
+      if(TABLES.some(T => T.g.position.y > -.1 && T.g.position.y < .2 && new THREE.Vector3(0, 1, 0).applyQuaternion(T.g.quaternion).y > .9 && Math.hypot(x - T.g.position.x, z - T.g.position.z) < .62)) return true; // the tables (standing: wherever they've been pushed)
     }
     [x, z] = toLocal('bathroom', wx, wz);
     if(unlocked.bathroom && inRect(B, x, z)){
@@ -990,6 +995,8 @@ export function makeGame(ctx){
   return {
     update, onCardHit, speedBoost, throwBoost, walkable, doorway, blocked, use, drawStart, drawMove, drawEnd, keyE,
     staticRoot: root, // (physics.js: the kitchen and the toilets are solid)
+    // knock over anything within r of a point (the bat, something flying past: physics.js). Returns how many.
+    knockNear(at, r, vel, from){ let n = 0; const p = new THREE.Vector3(); for(const it of items){ if(it.down || !it.g.parent || !it.g.visible) continue; it.g.getWorldPosition(p); if(p.distanceTo(at) < r && knock(it, vel.clone(), 1.1, from)) n++; } return n; },
     nib: d => { if(unlocked.bathroom && inRoom('bathroom')){ setNib(pen.nib + d); return true; } return false; },
     hold, consume, throwHeld, get held(){ return held; }, get seated(){ return seated; }, stand, say,
     pickables: () => pickables,

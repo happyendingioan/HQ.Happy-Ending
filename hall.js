@@ -485,7 +485,7 @@ function buildHall(){
         add(new THREE.CircleGeometry(.42, 24), new THREE.MeshStandardMaterial({ color: '#9fc7d8', roughness: .05, metalness: .2, transparent: true, opacity: .45 }), o.x - .25, .003, o.z + .15, -Math.PI / 2);
       }
       if(o.kind === 'box') add(new THREE.BoxGeometry(o.w, o.h, o.d), new THREE.MeshStandardMaterial({ map: boxTex, roughness: .9 }), o.x, o.h / 2, o.z, 0, .3, 0);
-      if(o.kind === 'bucket'){
+      if(o.kind === 'bucket' && !o.own){ // (office.js builds its own now: one you can kick about)
         add(new THREE.CylinderGeometry(.16, .13, o.h, 18, 1, true), new THREE.MeshStandardMaterial({ color: '#3d7dd8', roughness: .45, side: THREE.DoubleSide }), o.x, o.h / 2, o.z);
         add(new THREE.CircleGeometry(.15, 18), new THREE.MeshStandardMaterial({ color: '#7a8a7a', roughness: .1 }), o.x, o.h - .06, o.z, -Math.PI / 2);
         add(new THREE.TorusGeometry(.16, .006, 6, 24, Math.PI), M.steel, o.x, o.h, o.z, 0, 0, 0);
@@ -557,13 +557,10 @@ function buildHall(){
     if(mode === 'entering' || cine || activity) return;
     if(hallGame && hallGame.seated){ hallGame.keyE(); return; }
     if(lobby && lobby.seated()){ lobby.stand(); return; }
-    if(phys && phys.holding()){ phys.primary(); return; } // (put it down; or swing the bat)
     if(canConsume()){ hallGame.consume(); return; }
     const n = nearestThing(); if(n === 'door'){ knock(); return; } if(n){ use(n); return; }
     const h = pickCentre(); if(h === 'door'){ knock(); return; } if(h){ use(h); return; }
-    if(lobby){ const p = pick(null); if(p === 'lobby'){ use(p); return; } }
-    if(phys && !handsFull() && phys.tryGrab(centreRay(null))) return; // pick up whatever's in front of you
-    if(lobby){ const st = lobby.nearSeat(); if(st >= 0){ lobby.sit(st); return; } }
+    if(lobby){ const p = pick(null); if(p === 'lobby'){ use(p); return; } const st = lobby.nearSeat(); if(st >= 0){ lobby.sit(st); return; } }
     if(hallGame) hallGame.keyE();
   }
   // aiming from the keyboard or a controller throws at the middle of the screen: show the dot there for a moment
@@ -599,7 +596,8 @@ function buildHall(){
     if(e.code === 'KeyC' || e.code === 'ControlLeft'){ e.preventDefault(); if(!e.repeat) toggleCrouch(); return; }
     if(KEYMAP[e.code]){ keys.add(KEYMAP[e.code]); e.preventDefault(); hideHintSoon(); }
     if(e.code === 'KeyE' || e.code === 'Enter'){ e.preventDefault(); if(!e.repeat) useAction(); hideHintSoon(); }
-    if(e.code === 'KeyG' || e.code === 'KeyQ'){ e.preventDefault(); if(!e.repeat){ aimDot(); throwAction(null); } hideHintSoon(); }
+    if(e.code === 'KeyQ' && phys && phys.holding()){ e.preventDefault(); if(!e.repeat) phys.putDown(); hideHintSoon(); } // Q: put it down
+    else if(e.code === 'KeyG' || e.code === 'KeyQ'){ e.preventDefault(); if(!e.repeat){ aimDot(); throwAction(null); } hideHintSoon(); }
     if(LOOKKEYS[e.code]){ e.preventDefault(); keys.add(LOOKKEYS[e.code]); }
     if((e.code === 'BracketLeft' || e.code === 'BracketRight') && hallGame && hallGame.nib(e.code === 'BracketLeft' ? -1 : 1)) e.preventDefault();
     if(e.code === 'Home' || e.code === 'KeyV'){ e.preventDefault(); target.pitch = look.pitch = 0; target.yaw = look.yaw = 0; }
@@ -731,20 +729,34 @@ function buildHall(){
     if(activity === 'water'){ const k = tapAt(e); if(k) pour(k); else if(!pouring) $h('hallActText').textContent = touchFirst ? 'Tap a tap: blue for water, red for wine' : 'Click a tap: blue for water, red for wine'; return; }
     if(activity) return;
     if(e.pointerType === 'mouse' && e.button === 2){ throwAction(e); return; } // right click: throw (whatever you're holding, or a business card)
-    if(phys && phys.holding()){ if(phys.holdingBat() || !touchFirst) phys.primary(); else throwAction(e); return; } // left click: put it down, or swing the bat (phones: tap to throw it)
+    if(physDown){ physDown = false; return; } // (the mouse: done already, as the button went down)
+    if(e.pointerType !== 'mouse' && physClick(e)) return; // (a tap: the same as a click)
     const hit = pick(e);
     if(hit === 'door') knock();
     else if(hallGame && hallGame.held && !touchFirst && canConsume()) hallGame.consume(); // left click: drink it, eat it
     else if(hit) use(hit);
-    else if(phys && !handsFull() && phys.tryGrab(centreRay(e))){} // pick it up
     else if(touchFirst) throwAction(e); // phones: tap at nothing to throw
     else if(locked()) hintOnce(); else lockMouse(); // click anywhere else to steer with the mouse, shooter-style
   });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  /* a click on something with a weight (physics.js) is the same everywhere: with the mouse free or steering, or a tap: pick it
+     up, click again to throw it (the bat: swing it); too heavy to lift: click it fast to shove it. Done as the button goes
+     down, so it's quick. Whatever's nearer wins: something you can use, or something you can pick up. */
+  let physDown = false;
+  function physClick(e){
+    if(!phys || activity || mode === 'entering' || !running || drawing) return false;
+    if(phys.holding()){ startAudio && startAudio(); phys.click(centreRay(e).clone()); return true; }
+    if(handsFull()) return false;
+    const hit = pick(e), pd = pickDist, r = centreRay(e).clone(), d = phys.aim(r);
+    if(d == null || (hit && pd < d - .3)) return false; // (.3: the models and their physics boxes don't quite match)
+    startAudio && startAudio(); phys.click(r); return true;
+  }
+  canvas.addEventListener('pointerdown', e => { if(e.pointerType === 'mouse' && e.button === 0 && !drawing) physDown = physClick(e); });
   const canConsume = () => { const h = hallGame && hallGame.held; return !!(h && h.kind !== 'postit' && (h.kind === 'sandwich' || !h.empty)); };
   function throwAction(e){
     if(mode === 'entering' || activity) return;
     if(phys && phys.holding()){ startAudio && startAudio(); phys.throwHeld(centreRay(e).direction.clone()); return; }
+    if(phys && !handsFull() && !(hallGame && hallGame.held)){ const r = centreRay(e).clone(); if(phys.aim(r) != null && phys.act(r)) return; } // (pointing at a thing: the same as a click on it)
     if(hallGame && hallGame.held){
       if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
       ray.setFromCamera(ndc, camera); startAudio && startAudio();
@@ -763,7 +775,7 @@ function buildHall(){
   const unlockMouse = () => { if(locked()) document.exitPointerLock(); };
   document.addEventListener('pointerlockchange', () => {
     const on = locked(); $h('hallCross').hidden = !on; edgeTurn = 0;
-    if(on){ target.yaw = look.yaw = 0; $h('hallHint').textContent = 'Mouse to look · W A S D to walk · left click or E to use things (or pick them up) · right click or G to throw · Esc to free the pointer'; $h('hallHint').classList.remove('gone'); hideHintSoon(); }
+    if(on){ target.yaw = look.yaw = 0; $h('hallHint').textContent = 'Mouse to look · W A S D to walk · E to use things · click things to pick them up, click again to throw · Q to put down · Esc to free the pointer'; $h('hallHint').classList.remove('gone'); hideHintSoon(); }
   });
   addEventListener('keydown', e => { if(e.code === 'Escape') unlockMouse(); });
   /* ---------- the Controls panel, behind the button in the top corner (or H) ---------- */
@@ -785,19 +797,20 @@ function buildHall(){
     player.heading -= e.movementX * sens;
     target.pitch = look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch - e.movementY * sens));
   });
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let pickDist = Infinity;
   function pick(e){ // what's under the mouse (or under the dot in the middle, when the mouse is locked)
     if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hits = ray.intersectObjects([doorPivot, tvGroup, arcade, cooler, mirrorGroup, ...(hallGame ? hallGame.pickables() : []), ...(lobby ? lobby.pickables() : [])], true);
+    pickDist = hits.length ? hits[0].distance : Infinity;
     if(!hits.length) return null;
     if(lobby){ const th = lobby.thingOf(hits[0].object); if(th){ lobbyPick = th; return hits[0].distance < (th.kind ? 7 : 3.2) ? 'lobby' : null; } }
     if(hallGame){ const th = hallGame.thingOf(hits[0].object); if(th) return hits[0].distance < 3.2 && hallGame.available(th) && th !== 'drawwall' ? 'game:' + th : null; }
     let o = hits[0].object; while(o && o !== doorPivot && o !== tvGroup && o !== arcade && o !== cooler && o !== mirrorGroup) o = o.parent;
     return o === doorPivot ? 'door' : o === tvGroup ? 'tv' : o === arcade ? 'arcade' : o === cooler ? 'water' : o === mirrorGroup ? 'mirror' : null;
   }
-  const THINGS = { tv: () => tvGroup.position, arcade: () => arcade.position, water: () => cooler.position, mirror: () => mirrorGroup.position, brochure: () => lobby && lobby.inKitchen() ? office.brochure.position : FAR_AWAY, fax: () => office.fax ? office.fax.group.position : FAR_AWAY };
-  const FAR_AWAY = new THREE.Vector3(1e4, 0, 1e4);
+  const THINGS = { tv: () => tvGroup.position, arcade: () => arcade.position, water: () => cooler.position, mirror: () => mirrorGroup.position, brochure: () => lobby && lobby.inKitchen() ? office.brochure.getWorldPosition(BROCH) : FAR_AWAY, fax: () => office.fax ? office.fax.group.position : FAR_AWAY };
+  const FAR_AWAY = new THREE.Vector3(1e4, 0, 1e4), BROCH = new THREE.Vector3(); // (the brochure lies on a table that can move: physics.js)
   const FACING = { tv: tvGroup, arcade, water: cooler, mirror: mirrorGroup }; // things against a wall: only from in front
   function nearestThing(){
     let best = null, bestD = 2.8;
@@ -929,7 +942,7 @@ function buildHall(){
   /* ---------- picking things up, throwing them, shoving the desks about, the bat (physics.js) ---------- */
   try{
     phys = makePhysics({ THREE, office, camera, player, hallEl, scene, touch: touchFirst, noise, blip, say: (t, ms) => hallGame && hallGame.say(t, ms), game: () => hallGame,
-      jumpY: () => jump.y, seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
+      jumpY: () => jump.y, lockMouse: () => lockMouse(), seated: () => !!((lobby && lobby.seated()) || (hallGame && hallGame.seated)), roots: () => [section, ...(hallGame && hallGame.staticRoot ? [hallGame.staticRoot] : [])], skip: () => [doorPivot] });
   }catch(e){ console.warn('No physics', e); }
   const centreRay = e => { if(locked() || !e) ndc.set(0, 0); else ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.ray; };
   const handsFull = () => !!(hallGame && hallGame.held);
@@ -1635,7 +1648,7 @@ function buildHall(){
   listenToRoom();
   window.Hall = {
     active: true, status, reset, setStream, enter,
-    _test: { office, lobby: () => lobby, phys: () => phys, goto(x, z, heading){ player.x = x; player.z = z; if(heading != null) player.heading = heading; look.yaw = 0; look.pitch = 0; }, pickAt(x, y){ const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); return r.intersectObjects(scene.children, true).slice(0, 3).map(h => { const chain = []; for(let o = h.object; o; o = o.parent) chain.push(o.name || o.type); return { d: +h.distance.toFixed(2), p: h.point.toArray().map(v => +v.toFixed(2)), geo: h.object.geometry.type, w: h.object.geometry.parameters, chain: chain.join('<'), mat: h.object.material.map ? 'map' : h.object.material.color && h.object.material.color.getHexString() }; }); }, info: () => renderer.info.render, frames: () => frameInfo, cards: () => cards.map(c => [+c.m.position.x.toFixed(2), +c.m.position.y.toFixed(2), +c.m.position.z.toFixed(2), c.flying]), crouch: on => toggleCrouch(on), tapScreen: k => { const p = cooler.localToWorld(new THREE.Vector3(k === 'wine' ? .06 : -.06, .77, .21)).project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }, dizzy: () => dizzy(),  use, teleport(x, z, h){ player.x = x; player.z = z; player.heading = h; target.yaw = target.pitch = 0; } },
+    _test: { office, lobby: () => lobby, phys: () => phys, goto(x, z, heading, pitch = 0){ player.x = x; player.z = z; if(heading != null) player.heading = heading; look.yaw = target.yaw = 0; look.pitch = target.pitch = pitch; }, pickAt(x, y){ const r = new THREE.Raycaster(); r.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1), camera); return r.intersectObjects(scene.children, true).slice(0, 3).map(h => { const chain = []; for(let o = h.object; o; o = o.parent) chain.push(o.name || o.type); return { d: +h.distance.toFixed(2), p: h.point.toArray().map(v => +v.toFixed(2)), geo: h.object.geometry.type, w: h.object.geometry.parameters, chain: chain.join('<'), mat: h.object.material.map ? 'map' : h.object.material.color && h.object.material.color.getHexString() }; }); }, info: () => renderer.info.render, frames: () => frameInfo, cards: () => cards.map(c => [+c.m.position.x.toFixed(2), +c.m.position.y.toFixed(2), +c.m.position.z.toFixed(2), c.flying]), crouch: on => toggleCrouch(on), tapScreen: k => { const p = cooler.localToWorld(new THREE.Vector3(k === 'wine' ? .06 : -.06, .77, .21)).project(camera); return { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }, dizzy: () => dizzy(),  use, teleport(x, z, h){ player.x = x; player.z = z; player.heading = h; target.yaw = target.pitch = 0; } },
     game: () => hallGame, project: (x, y, z) => { const p = new THREE.Vector3(x, y, z).project(camera); return { clientX: (p.x + 1) / 2 * innerWidth, clientY: (1 - p.y) / 2 * innerHeight }; }, throwCard, _cardsRaw: () => cards, _cards: () => cards.map(c => ({ p: c.m.position.toArray().map(v => +v.toFixed(2)), b: c.bounces, f: c.flying, age: +c.age.toFixed(2) })), cam: () => camera.position.toArray().map(v => +v.toFixed(2)), cardCount: () => cards.length, cardsFlying: () => cards.filter(c => c.flying).length,
     state: () => ({ mode, activity, name: myNameSet, sound: soundOn, music: !!music, murmur: !!murmur, player: { ...player }, game: game.state, room: { ...hum, fresh: Date.now() - hum.last < 3000 } }),
   };

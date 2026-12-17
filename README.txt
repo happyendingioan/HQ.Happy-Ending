@@ -149,19 +149,25 @@ THE GALLERY (in the office)
   filling most of it). No paragraphs of text. Click a piece to see it big, with a link to the project. Tune it in
   lobby.js (BIG and fitForWall).
 
-PICKING THINGS UP, THROWING THEM, SHOVING THE DESKS (in the office)
-  Everything on and around the desks has a weight (office.js: MASS): monitors 5 kg, computers 7-9, keyboards 1,
-  chairs 12-15, beanbags 6, armchairs 24, desks 40, sofas 55-75. Click a thing (or look at it and press E) to pick it
-  up, again to put it down, right click (or G) to throw it: the lighter it is, the further it goes. On a phone: tap it,
-  tap again to throw, or the Put down button. Anything over 26 kg is too heavy to lift: walk into it and keep walking to
-  shove it (slower the heavier it is). Walking into the light things pushes them along. Chairs: click the seat to sit,
-  the back to pick it up. Monitors crack if they hit something hard enough, keyboards lose keys, and anything flying
-  past the cups on the desks knocks them over (points, like the cards). Lost property has a baseball bat: click (or
-  E, or tap) to swing it, right click or G to throw it.
-  It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB).
-  Each thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office
-  to wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk, the filing
-  cabinets and the bookcases are fixed.
+PICKING THINGS UP, THROWING THEM, SHOVING AND SMASHING (in the office)
+  Nearly everything has a weight (office.js: MASS, and anything with userData.phys): monitors 5 kg, computers 7-9,
+  keyboards 1, chairs 12-15, the kitchen chairs 5, plants, printers, the bucket and the wet floor sign, books; then
+  the heavy things: tables 28-32, desks 40, filing cabinets 30-55, sofas 55-75, the vending machine 220.
+  Click a thing (or tap it) to pick it up, click again (or right click, or G) to throw it, Q to put it down (phones: the
+  Put down button). The lighter it is, the further it goes. It works the same with the mouse free or steering. E is
+  only for using things, as before. Anything over 26 kg is too heavy to lift: click it fast to shove it, and the faster
+  you click the harder you shove (a meter shows how hard). A few clicks a second flips a table; it takes about six a
+  second, kept up, to tip the vending machine over. Desks and sofas also shove when you walk into them. Walking into
+  the lighter things pushes them along. Chairs: click the seat to sit, the back to pick it up.
+  The baseball bat (lost property) puts you in mouse-steering mode: click to swing. Monitors crack (the computer still
+  works, with the cracks over its screen), keyboards lose keys, glass smashes (the vending machine's window, and its
+  snacks fall out; the coffee table's top), the fridge and the vending machine dent, books come off the shelves, cups
+  and things on the shelves go over. Everything can take so much (by its weight), then it breaks apart into pieces you
+  can pick up too. Not the walls, the fitted furniture or the reception desk.
+  It runs on Rapier (a physics engine, loaded from a CDN the first time you reach for something, about 750 KB). Each
+  thing stays part of the office's furniture until it's touched. It's just you: everyone has their own office to
+  wreck, and it's all back in place next time you come in. physics.js does the work; the corner desk and the filing
+  cabinet with the fax on it are fixed.
 
 PORTFOLIO DROP-OFFS (the guest book) AND THE FAX
   The guest book on the reception counter is the portfolio drop-off: each one becomes a row in a Google Sheet,

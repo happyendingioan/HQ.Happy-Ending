@@ -27,6 +27,7 @@ export function makePC({ openOv, ov, say, esc }){
   .pc{--f:"MS Sans Serif","Microsoft Sans Serif",Tahoma,Geneva,Verdana,sans-serif;--y:#f2c21b;--up:inset -1px -1px #2a1e00,inset 1px 1px #fff6c8,inset -2px -2px #a87e00,inset 2px 2px #ffe27a;--down:inset -1px -1px #fff6c8,inset 1px 1px #2a1e00,inset -2px -2px #ffe27a,inset 2px 2px #a87e00;--field:inset -1px -1px #fff6c8,inset 1px 1px #a87e00,inset -2px -2px #ffe27a,inset 2px 2px #2a1e00}
   .pc{width:min(1180px,97vw);aspect-ratio:16/10;max-height:90vh;background:#d8d2bf;border-radius:16px 16px 10px 10px;padding:18px 18px 34px;box-shadow:0 30px 90px #000,inset 0 0 0 2px #b8b2a0,inset 0 -6px 0 #b8b2a0;position:relative;box-sizing:border-box}
   .pc:after{content:'HAPPY';position:absolute;left:50%;bottom:11px;transform:translateX(-50%);font:700 10px/1 Arial,sans-serif;letter-spacing:.3em;color:#8a8470}
+  .pc .crk{position:absolute;inset:0;pointer-events:none;z-index:100000}.pc .crk svg{width:100%;height:100%;display:block}
   .pc .scr{position:relative;width:100%;height:100%;overflow:hidden;background:#140a26;font:11px/1.3 var(--f);color:#000;user-select:none;box-shadow:0 0 0 3px #2a2a2a}
   .pc .scr:before{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#0000000c 2px 3px);z-index:99}
   .pc .wall{position:absolute;inset:0 0 28px;background:radial-gradient(120% 90% at 85% 10%,#2c1356 0,#1c0d38 45%,#110820 100%)}
@@ -114,7 +115,16 @@ export function makePC({ openOv, ov, say, esc }){
   let projects = null, pinboard = null;
   const SMILE = `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="#17171a" stroke-width="8"/><path d="M28 58 Q50 80 72 58" fill="none" stroke="#17171a" stroke-width="9" stroke-linecap="round"/><circle cx="66" cy="40" r="5" fill="#17171a"/></svg>`;
 
-  function open(){
+  // a smashed screen (physics.js cracked the monitor): cracks over everything, the same ones each time for that monitor
+  function cracks(seed){
+    let r = seed * 9301 + 49297; const rnd = () => (r = (r * 9301 + 49297) % 233280) / 233280;
+    const cx = 300 + rnd() * 400, cy = 180 + rnd() * 260, lines = [];
+    const go = (x, y, a, len, w) => { if(len < 14 || w < .35) return; const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; lines.push(`<path d="M${x.toFixed(1)} ${y.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}" stroke-width="${w.toFixed(2)}"/>`); go(x2, y2, a + (rnd() - .5) * .8, len * .78, w * .82); if(rnd() < .4) go(x2, y2, a + (rnd() < .5 ? .9 : -.9), len * .5, w * .6); };
+    for(let i = 0; i < 11; i++) go(cx, cy, i / 11 * Math.PI * 2 + rnd() * .4, 60 + rnd() * 70, 2.6);
+    const rings = [28, 56].map(rr => `<circle cx="${cx}" cy="${cy}" r="${rr + rnd() * 10}" fill="none" stroke-width="1" stroke-dasharray="${14 + rnd() * 20} ${8 + rnd() * 14}"/>`).join('');
+    return `<div class="crk"><svg viewBox="0 0 1000 625" preserveAspectRatio="none"><g stroke="#000" stroke-opacity=".55" transform="translate(1.5 1.5)">${lines.join('')}${rings}</g><g stroke="#fff" stroke-opacity=".9" stroke-linecap="round">${lines.join('')}${rings}</g><circle cx="${cx}" cy="${cy}" r="9" fill="#fff" fill-opacity=".85"/><rect x="${(rnd() * 900).toFixed(0)}" y="0" width="3" height="625" fill="#ff2bd0" fill-opacity=".5"/></svg></div>`;
+  }
+  function open(broken){
     openOv(`<div class="pc"><div class="scr"><div class="wall">${SMILE}</div>
       <div class="icons">
         <button class="ic" data-app="web"><b>🌐</b><span>Happy Browser</span></button>
@@ -125,6 +135,7 @@ export function makePC({ openOv, ov, say, esc }){
       <div class="bar"><button class="hb" type="button">☺ Happy</button><span class="tasks"></span><span class="clk"></span></div>
     </div></div>`, () => {}); // (keys stay in the computer: E, typing, all of it; Esc still leaves)
     const root = ov(), scr = root.querySelector('.scr'), tasks = root.querySelector('.tasks'), clk = root.querySelector('.clk');
+    if(broken) scr.insertAdjacentHTML('beforeend', cracks(broken));
     const tick = () => { if(!root.contains(clk)) return clearInterval(ti); const d = new Date(); clk.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
     const ti = setInterval(tick, 10000); tick();
     const wins = {};

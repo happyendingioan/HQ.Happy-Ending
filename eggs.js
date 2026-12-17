@@ -181,23 +181,25 @@ export function makeEggs(E){
   const vend = group(4.68, 0, 6.1, Math.PI / 2);
   const slots = [];
   { const body = std('#b3122b', .5), dark = std('#1a1a1e', .5);
-    add(new THREE.BoxGeometry(.86, 1.86, .74), body, 0, .93, 0, 0, 0, 0, vend);
+    add(new THREE.BoxGeometry(.86, 1.86, .74, 10, 20, 8), body, 0, .93, 0, 0, 0, 0, vend).userData.dent = true;              // (dent: the bat leaves its mark)
     add(new THREE.BoxGeometry(.56, 1.2, .02), std('#0d1418', .2), -.1, 1.12, .37, 0, 0, 0, vend);                         // the window
-    add(new THREE.PlaneGeometry(.56, 1.2), std('#cfe6ee', .05, { transparent: true, opacity: .18, metalness: .3 }), -.1, 1.12, .385, 0, 0, 0, vend);
+    add(new THREE.PlaneGeometry(.56, 1.2), std('#cfe6ee', .05, { transparent: true, opacity: .18, metalness: .3 }), -.1, 1.12, .385, 0, 0, 0, vend).userData.glass = '#cfe6ee'; // (glass: it smashes)
     const cols = ['#d22b2b', '#f2c21b', '#2f8f5a', '#3d6fd8', '#ff7a2a', '#7a4ab0', '#f2f0e8', '#1b3a8a'];
     for(let r = 0; r < 5; r++){ add(new THREE.BoxGeometry(.54, .012, .3), std('#888', .4), -.1, .62 + r * .23, .22, 0, 0, 0, vend);
-      for(let k = 0; k < 4; k++){ const m = add(new THREE.BoxGeometry(.09, .13, .05), std(cols[(r * 3 + k * 5) % cols.length], .5), -.31 + k * .14, .69 + r * .23, .3, 0, 0, 0, vend); slots.push({ m, y: m.position.y, z: m.position.z }); } }
+      for(let k = 0; k < 4; k++){ const m = add(new THREE.BoxGeometry(.09, .13, .05), std(cols[(r * 3 + k * 5) % cols.length], .5), -.31 + k * .14, .69 + r * .23, .3, 0, 0, 0, vend); m.userData.loot = true; slots.push({ m, y: m.position.y, z: m.position.z }); } } // (loot: falls out when the window goes)
     add(new THREE.BoxGeometry(.18, .6, .02), dark, .3, 1.3, .37, 0, 0, 0, vend);                                             // the panel
     add(new THREE.BoxGeometry(.06, .008, .01), std('#f2c21b', .3, { emissive: '#7a5a00' }), .3, 1.42, .382, 0, 0, 0, vend); // the card slot
     for(let i = 0; i < 9; i++) add(new THREE.BoxGeometry(.03, .025, .01), std('#cfcfd2', .4), .26 + (i % 3) * .04, 1.25 - Math.floor(i / 3) * .04, .382, 0, 0, 0, vend);
     add(new THREE.BoxGeometry(.56, .2, .06), dark, -.1, .3, .36, 0, 0, 0, vend);                                              // the tray
     const sign = paint(256, 64, (c, w, h) => { c.fillStyle = '#17171a'; c.fillRect(0, 0, w, h); c.fillStyle = '#f2c21b'; c.font = '700 44px Anton, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('SNAX', w / 2, h / 2 + 2); });
     add(new THREE.PlaneGeometry(.7, .17), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false }), 0, 1.8, .375, 0, 0, 0, vend);
-    office.solid(4.68, 6.1, .78, .9);
+    // a thing of its own (physics.js): far too heavy to lift, but shove it hard enough and fast enough and over it goes
+    vend.userData.phys = { m: 'vending', name: 'the vending machine', mass: 220, foot: { w: .9, d: .78 } }; office.moveFoot(vend.userData.phys, 4.68, 6.1, Math.PI / 2);
   }
   let vending = null;
   function buy(){
     if(vending) return;
+    const vp = vend.userData.phys; if(vp.tipped || vp.wrecked) return say(vp.tipped ? "It's on its side. It's not going to work like that." : "It's had it.", 2400);
     const s = pickOne(slots); vending = { s, t: 0 };
     tone(300, 0, .12, { vol: .04 }); hiss(.15, 1.1, { vol: .03, freq: 300, q: 3 });
   }
@@ -417,7 +419,7 @@ export function makeEggs(E){
     return true;
   }
   function useCrateThing(it){
-    if(it.act === 'bat'){ const ph = E.phys && E.phys(); if(!ph) return say(it.note, 2200); if(ph.takeBat()){ closeOv(); E.blip && E.blip(330, 660, .1, .08); } return; }
+    if(it.act === 'bat'){ const ph = E.phys && E.phys(); if(!ph) return say(it.note, 2200); if(ph.holding() || (E.game && E.game() && E.game().held)) return say('Your hands are full.', 2000); closeOv(); ph.takeBat(); E.blip && E.blip(330, 660, .1, .08); return; }
     if(it.act === 'throw' || it.act === 'keys'){
       const g = E.game && E.game(); if(!g) return; if(g.held && !g.held.empty) return say('Your hands are full. Drink up or throw it first.', 2200);
       const ph = E.phys && E.phys(); if(ph && ph.holding()) return say('Your hands are full.', 2000);
@@ -863,10 +865,10 @@ export function makeEggs(E){
 
   /* ---------- the computers on the desks: a little desktop of our own (pc.js): the browser, the email, Muddy, the bin ---------- */
   let pc = null, pcLoading = null;
-  async function openPC(){ pcLoading ||= import('./pc.js').then(m => m.makePC({ openOv, ov: E.ov, say, esc })); pc = await pcLoading; pc.open(); }
+  async function openPC(m){ pcLoading ||= import('./pc.js').then(m => m.makePC({ openOv, ov: E.ov, say, esc })); pc = await pcLoading; pc.open(m && m.broken ? (office.monitors.indexOf(m) + 1) : 0); } // (a cracked monitor: cracks over the screen)
   const AWAY = new THREE.Vector3(1e4, 0, 1e4);
   (office.monitors || []).forEach((m, i) => { const at = new THREE.Vector3(m.x, (m.y || .75) + .3, m.z), home = at.clone(); // (once it's been moved, physics.js says where it is, and whether it's still any use)
-    thing('pc:' + i, null, 'to use the computer', openPC, { r: 1.15, pos: () => !m.at ? home : m.usable ? at.set(m.at.x, m.at.y, m.at.z) : AWAY }); });
+    thing('pc:' + i, null, t => (t ? 'Tap ' : 'Press E ') + (m.broken ? "to use the computer (the screen's cracked)" : 'to use the computer'), () => openPC(m), { r: 1.15, pos: () => !m.at ? home : m.usable ? at.set(m.at.x, m.at.y, m.at.z) : AWAY }); });
 
   /* ---------- the photocopiers, and the noticeboard the copies go up on ---------- */
   const board = group(office.OFFICE.x0 + .015, 1.55, 8.5, Math.PI / 2);

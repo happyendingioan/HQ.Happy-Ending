@@ -304,6 +304,7 @@ export function buildOffice(ctx){
   // things with a weight (kilos): you can pick them up and throw them, or shove them about if they're over LIFT (physics.js)
   const MASS = { computer_monitor: 5, computer_keyboard: 1, computer_mouse: .1, computer_tower: 9, computer_tower_alt: 9, horizontal_desktop: 7,
     office_chair_black: 12, office_chair_grey_alt: 12, office_chair_fancy: 15, desk1: 40, // (the corner desk's fixed: it's built in)
+    file_cabinet_small: 30, file_cabinet_small_with_shelfs: 30, file_cabinet_large: 45, file_cabinet_larger: 50, file_cabinet_largest: 55, book_case_small: 35, book_case: 45, book_case_with_back: 45,
     couch_green: 55, couch_large_green: 75, couch_large_pattern: 75, armchair_green: 24, armchair_red: 24, armchair_pattern: 24, beanbag_red: 6, beanbag_blue: 6, beanbag_green: 6 };
   const massOf = m => MASS[m] ?? (/^pen/.test(m) ? .02 : /^paper_single/.test(m) ? .01 : /^(mug|glass)/.test(m) ? .3 : /^(books|file_binder)/.test(m) ? 1.2
     : /^desk_phone/.test(m) ? 1 : /desklamp/.test(m) ? 1.5 : /^elastic_ball/.test(m) ? .1 : /^paper_stack/.test(m) ? .8 : null);
@@ -388,7 +389,7 @@ export function buildOffice(ctx){
   const WB = put('whiteboard', 12.55, 12.85, -Math.PI / 2, { keep: true, solid: [1.7, .5] });
 
   // --- against the front wall by the way in from reception: cabinets either side of the second photocopier
-  put('file_cabinet_larger', 5.5, .38, 0); put('file_cabinet_small', 9.15, .38, 0); put('file_cabinet_small_with_shelfs', 9.7, .38, 0);
+  put('file_cabinet_larger', 5.5, .38, 0, { fixed: true }); // (the fax is on this one: it stays put) put('file_cabinet_small', 9.15, .38, 0); put('file_cabinet_small_with_shelfs', 9.7, .38, 0);
   put('file_binder_alt4', 5.15, .4, 0, { y: .9, s: .8, solid: false }); // (and the fax machine beside it: see below) put('mug_alt', 9.2, .4, 0, { y: .55, s: .8, solid: false });
 
   // --- the sofa by the kitchen door
@@ -422,6 +423,10 @@ export function buildOffice(ctx){
       if(out.col) for(let i = 0; i < p.length / 3; i++){ const k = .88 + ((i / 6 | 0) % 3) * .06; out.col.push(_c.r * k, _c.g * k, _c.b * k); }
     };
     const boards = { pos: [], nor: [] }, metal = { pos: [], nor: [] };
+    // every book (and box file) on the shelves, so physics.js can knock them off one by one: where it is, and its triangles
+    const BOOKS = [];
+    const book = (w, h, d, x, y, z, ry, rz, hex, label) => { const start = books.pos.length / 3; box(books, w, h, d, x, y, z, ry, rz, hex);
+      if(label) BOOKS[BOOKS.length - 1].count += 36; else BOOKS.push({ w, h, d, x, y, z, ry, rz, hex, start, count: 36 }); };
     RUNS.forEach((r, ri) => {
       const zf = (d) => r.z + r.dir * d, len = r.x1 - r.x0, gaps = SHELF_GAPS[ri];
       for(const y of SHELF_LEVELS) box(boards, len, .03, SHELF_D, (r.x0 + r.x1) / 2, y - .015, zf(SHELF_D / 2), 0, 0, '#fff');
@@ -438,12 +443,12 @@ export function buildOffice(ctx){
           if(roll < .07){ x += .08 + rnd() * .2; continue; } // a gap
           if(roll < .2){ // a stack lying flat
             const n = 2 + Math.floor(rnd() * 5), w = .2 + rnd() * .08, d = .15 + rnd() * .06; let yy = y;
-            for(let i = 0; i < n; i++){ const th = .025 + rnd() * .03; box(books, w - rnd() * .04, th, d, x + w / 2, yy + th / 2, zf(d / 2 + .03), (rnd() - .5) * .15, 0, BOOK[Math.floor(rnd() * BOOK.length)]); yy += th; }
+            for(let i = 0; i < n; i++){ const th = .025 + rnd() * .03; book(w - rnd() * .04, th, d, x + w / 2, yy + th / 2, zf(d / 2 + .03), (rnd() - .5) * .15, 0, BOOK[Math.floor(rnd() * BOOK.length)]); yy += th; }
             x += w + .02; continue;
           }
           if(roll < .3){ // box files
             const n = 2 + Math.floor(rnd() * 4), hex = ['#1a1a1e', '#2a3a6a', '#7a1f1f', '#2f5a3a'][Math.floor(rnd() * 4)];
-            for(let i = 0; i < n && x < r.x1 - .1; i++){ box(books, .075, .32, .26, x + .04, y + .16, zf(.14), 0, 0, hex); box(books, .03, .06, .005, x + .04, y + .22, zf(.272), 0, 0, '#f2f0e8'); x += .08; }
+            for(let i = 0; i < n && x < r.x1 - .1; i++){ book(.075, .32, .26, x + .04, y + .16, zf(.14), 0, 0, hex); book(.03, .06, .005, x + .04, y + .22, zf(.272), 0, 0, '#f2f0e8', true); x += .08; }
             continue;
           }
           // a run of upright books, the last one sometimes leaning on the others
@@ -451,8 +456,8 @@ export function buildOffice(ctx){
           for(let i = 0; i < n && x < r.x1 - .06; i++){
             if(gaps.find(([gx, gy]) => gy === y && x > gx - .52 && x < gx + .5)) break;
             const w = .022 + rnd() * .04, h = .17 + rnd() * .14, d = .14 + rnd() * .09, lean = i === n - 1 && rnd() < .4;
-            if(lean){ box(books, w, h, d, x + w / 2 + h / 2 * .296 + .01, y + h / 2 * .955, zf(d / 2 + .02), 0, .3, BOOK[Math.floor(rnd() * BOOK.length)]); x += h * .3 + w + .04; }
-            else { box(books, w, h, d, x + w / 2, y + h / 2, zf(d / 2 + .02), 0, 0, BOOK[Math.floor(rnd() * BOOK.length)]); x += w + .002; }
+            if(lean){ book(w, h, d, x + w / 2 + h / 2 * .296 + .01, y + h / 2 * .955, zf(d / 2 + .02), 0, .3, BOOK[Math.floor(rnd() * BOOK.length)]); x += h * .3 + w + .04; }
+            else { book(w, h, d, x + w / 2, y + h / 2, zf(d / 2 + .02), 0, 0, BOOK[Math.floor(rnd() * BOOK.length)]); x += w + .002; }
           }
           x += .01 + rnd() * .03;
         }
@@ -460,7 +465,7 @@ export function buildOffice(ctx){
       for(const [gx, gy] of gaps) shelfSpots.push({ x: gx, z: zf(0), ry: r.dir > 0 ? 0 : Math.PI, levels: [gy], depth: SHELF_D / 2 });
     });
     const mesh = (o, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.nor, 3)); if(o.col) g.setAttribute('color', new THREE.Float32BufferAttribute(o.col, 3)); g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.name = 'shelves'; root.add(m); return m; };
-    mesh(books, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 }));
+    const bm = mesh(books, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 })); bm.userData.books = BOOKS; bm.userData.noPhys = true;
     mesh(boards, std('#c9b48a', .7));
     mesh(metal, std('#8c9096', .4, { metalness: .5 }));
   }
@@ -528,16 +533,21 @@ export function buildOffice(ctx){
     block(.2, 4.87, 2.6, .75); block(-.78, 5.9, .75, 2.4);
   }
   // round coffee tables: glass on chrome (reception's, the kitchen lounge's with the brochure), and the breakout table
-  const roundTable = (x, z, r, h, mat) => { add(new THREE.CylinderGeometry(r, r, .035, 24), mat, x, h, z); add(new THREE.CylinderGeometry(.03, .03, h, 8), M.steel, x, h / 2, z); add(new THREE.CylinderGeometry(r * .5, r * .55, .02, 16), M.steel, x, .01, z); block(x, z, r * 1.6, r * 1.6); };
-  roundTable(SEAT_TABLE.x, SEAT_TABLE.z, .5, .42, std('#d6e3e3', .05, { transparent: true, opacity: .55, metalness: .2 }));
-  roundTable(BREAK.x, BREAK.z, .6, .74, std('#e9e5da', .4));
+  // (things with a weight of their own: physics.js finds them by userData.phys. foot: their place in the walking grid)
+  const loose = (g, p) => { g.userData.phys = p; if(p.foot) moveFoot(p, g.position.x, g.position.z, g.rotation.y); return p; };
+  const roundTable = (x, z, r, h, mat, p) => { const g = new THREE.Group(); g.position.set(x, 0, z); root.add(g);
+    const top = add(new THREE.CylinderGeometry(r, r, .035, 24), mat, 0, h, 0, 0, 0, 0, g); add(new THREE.CylinderGeometry(.03, .03, h, 8), M.steel, 0, h / 2, 0, 0, 0, 0, g); add(new THREE.CylinderGeometry(r * .5, r * .55, .02, 16), M.steel, 0, .01, 0, 0, 0, 0, g);
+    if(p.glass) top.userData.glass = '#d6e3e3';
+    loose(g, { foot: { w: r * 1.6, d: r * 1.6 }, flip: true, ...p }); };
+  roundTable(SEAT_TABLE.x, SEAT_TABLE.z, .5, .42, std('#d6e3e3', .05, { transparent: true, opacity: .55, metalness: .2 }), { m: 'coffee_table', name: 'the coffee table', mass: 30, glass: true });
+  roundTable(BREAK.x, BREAK.z, .6, .74, std('#e9e5da', .4), { m: 'breakout_table', name: 'the table', mass: 32 });
   const TABLE = LOUNGE;
   const brochure = new THREE.Group(); brochure.position.set(LOUNGE.x - .12, .765, LOUNGE.z + .05); brochure.rotation.y = .35; root.add(brochure);
   const cover = paint(256, 360, (c, w, h) => { c.fillStyle = '#17171a'; c.fillRect(0, 0, w, h); c.fillStyle = '#f2c21b'; c.font = '700 54px Anton, Impact, sans-serif'; c.textAlign = 'left'; c.fillText('HAPPY', 22, 90); c.fillText('ENDING', 22, 150); c.font = '700 22px Anton, Impact, sans-serif'; c.fillText('A G E N C Y', 24, 186); c.fillRect(22, 300, 60, 8); c.fillStyle = '#fff'; c.font = '16px system-ui, sans-serif'; c.fillText('Who · How · Why', 24, 336); });
   add(new THREE.BoxGeometry(.22, .012, .31), [std('#f2f0ea'), std('#f2f0ea'), new THREE.MeshStandardMaterial({ map: cover, roughness: .5 }), std('#f2f0ea'), std('#f2f0ea'), std('#f2f0ea')], 0, .006, 0, 0, 0, 0, brochure);
   add(new THREE.BoxGeometry(.2, .01, .29), std('#17171a'), .16, .005, .03, 0, .5, 0, brochure); // another copy underneath, askew
   // printers: small grey boxes with a paper tray
-  const printer = (x, y, z, ry) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; root.add(g); add(new THREE.BoxGeometry(.48, .26, .4), std('#d9d6cc', .5), 0, .13, 0, 0, 0, 0, g); add(new THREE.BoxGeometry(.42, .02, .2), std('#3a3a3e', .5), 0, .265, -.05, 0, 0, 0, g); add(new THREE.BoxGeometry(.3, .015, .22), std('#f6f6f2', .9), 0, .2, .26, -.25, 0, 0, g); };
+  const printer = (x, y, z, ry) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; root.add(g); g.userData.phys = { m: 'printer', name: 'the printer', mass: 8 }; add(new THREE.BoxGeometry(.48, .26, .4), std('#d9d6cc', .5), 0, .13, 0, 0, 0, 0, g); add(new THREE.BoxGeometry(.42, .02, .2), std('#3a3a3e', .5), 0, .265, -.05, 0, 0, 0, g); add(new THREE.BoxGeometry(.3, .015, .22), std('#f6f6f2', .9), 0, .2, .26, -.25, 0, 0, g); };
   printer(13.72, .9, BENCH.b + .1, Math.PI); printer(17.05, .9, OFFICE.z1 - .4, Math.PI); printer(9.72, .9, 7.85, -Math.PI / 2);
   // the yellow mat inside the glass doors
   add(new THREE.PlaneGeometry(2.6, 1.3), new THREE.MeshStandardMaterial({ map: rug, roughness: 1 }), RECEPTION.x0 + .9, .004, (GLASS.z0 + GLASS.z1) / 2, -Math.PI / 2, 0, Math.PI / 2);
@@ -557,9 +567,10 @@ export function buildOffice(ctx){
     const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: .5, side: THREE.DoubleSide, roughness: .45 });
     const g = new THREE.Group(); g.position.set(17.95, 0, 2.55); g.rotation.y = -.5; root.add(g);
     for(const s of [1, -1]){ const p = add(new THREE.PlaneGeometry(.32, .64), mat, 0, .315, s * .075, -s * .24, s > 0 ? 0 : Math.PI, 0, g); }
-    block(17.95, 2.55, .36, .3, -.5); }
+    loose(g, { m: 'sign', name: 'the sign', mass: 2, foot: { w: .36, d: .3 } }); }
   // something to jump over: a mop bucket, outside the kitchen and the toilets
-  { const g = new THREE.Group(); g.position.set(17.3, 0, 3.0); root.add(g); add(new THREE.CylinderGeometry(.17, .14, .3, 14, 1, true), std('#f2c21b', .5, { side: THREE.DoubleSide }), 0, .15, 0, 0, 0, 0, g); add(new THREE.CircleGeometry(.14, 14), std('#7aa7c2', .2), 0, .2, 0, -Math.PI / 2, 0, 0, g); add(new THREE.TorusGeometry(.17, .008, 4, 16, Math.PI), M.steel, 0, .3, 0, 0, 0, 0, g); add(new THREE.CylinderGeometry(.012, .012, 1.1, 6), std('#8a5a32', .6), .05, .55, .05, .25, 0, -.2, g); }
+  const OBSTACLES = [{ kind: 'bucket', x: 17.3, z: 3.0, w: .34, d: .34, h: .3, own: true }]; // (own: built here, not in hall.js)
+  { const g = new THREE.Group(); g.position.set(17.3, 0, 3.0); root.add(g); g.userData.phys = { m: 'bucket', name: 'the bucket', mass: 3, obst: OBSTACLES[0] }; add(new THREE.CylinderGeometry(.17, .14, .3, 14, 1, true), std('#f2c21b', .5, { side: THREE.DoubleSide }), 0, .15, 0, 0, 0, 0, g); add(new THREE.CircleGeometry(.14, 14), std('#7aa7c2', .2), 0, .2, 0, -Math.PI / 2, 0, 0, g); add(new THREE.TorusGeometry(.17, .008, 4, 16, Math.PI), M.steel, 0, .3, 0, 0, 0, 0, g); add(new THREE.CylinderGeometry(.012, .012, 1.1, 6), std('#8a5a32', .6), .05, .55, .05, .25, 0, -.2, g); }
 
   // where to sit (lobby.js): each seat faces its table
   const SEATS = [];
@@ -577,17 +588,22 @@ export function buildOffice(ctx){
   const plantParts = new Map();
   function plant(x, z, size = 1, kind = 'paradise'){
     const pot = potMat[Math.floor(rnd() * 3)], ph = .38 * size, pr = .2 * size;
-    add(new THREE.CylinderGeometry(pr, pr * .78, ph, 14), pot, x, ph / 2, z);
-    add(new THREE.CircleGeometry(pr * .92, 14), std('#3a2618', 1), x, ph - .02, z, -Math.PI / 2);
+    const pg = new THREE.Group(); pg.position.set(x, 0, z); root.add(pg); // (each plant a thing of its own: pick it up, throw it, smash it: physics.js)
+    add(new THREE.CylinderGeometry(pr, pr * .78, ph, 14), pot, 0, ph / 2, 0, 0, 0, 0, pg);
+    add(new THREE.CircleGeometry(pr * .92, 14), std('#3a2618', 1), 0, ph - .02, 0, -Math.PI / 2, 0, 0, pg);
+    const leaves = [];
     const n = kind === 'paradise' ? 9 : 14, mat = leafMats[kind];
     for(let i = 0; i < n; i++){
       const a = i / n * Math.PI * 2 + rnd() * .4, tilt = .25 + rnd() * .5, len = (kind === 'paradise' ? .9 : .45) * size * (.7 + rnd() * .5);
       const g = new THREE.PlaneGeometry(len * .55, len); g.translate(0, len / 2, 0);
       if(kind === 'paradise'){ const uv = g.attributes.uv; for(let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * .5); } // left half: the big leaf
-      const o = new THREE.Object3D(); o.position.set(x, ph - .03, z); o.rotation.set(0, a, 0); o.rotateX(tilt); o.updateMatrix(); g.applyMatrix4(o.matrix);
-      if(!plantParts.has(mat)) plantParts.set(mat, []); plantParts.get(mat).push(g);
+      const o = new THREE.Object3D(); o.position.set(0, ph - .03, 0); o.rotation.set(0, a, 0); o.rotateX(tilt); o.updateMatrix(); g.applyMatrix4(o.matrix);
+      leaves.push(g.index ? g.toNonIndexed() : g);
     }
-    block(x, z, pr * 2, pr * 2);
+    const lg = new THREE.BufferGeometry();
+    for(const name of ['position', 'normal', 'uv']){ const size = leaves[0].attributes[name].itemSize, arr = new Float32Array(leaves.reduce((n, p) => n + p.attributes[name].array.length, 0)); let at = 0; for(const p of leaves){ arr.set(p.attributes[name].array, at); at += p.attributes[name].array.length; } lg.setAttribute(name, new THREE.BufferAttribute(arr, size)); }
+    pg.add(new THREE.Mesh(lg, mat));
+    loose(pg, { m: 'plant', name: 'the plant', mass: Math.round(9 * size * size), foot: { w: pr * 2, d: pr * 2 } });
   }
   // (always against a wall or a pillar, or in a corner)
   plant(-6.95, .45, 1.1); plant(-6.95, 6.85, 1.2, 'leaf'); plant(-2.1, 6.88, 1.0);                         // reception
@@ -602,7 +618,7 @@ export function buildOffice(ctx){
   block(2.5, T / 2 + .36, .8, .72); block(-2.2, T / 2 + .24, .36, .36);
   // footprints of the furniture into the walking grid (straight away: the models arrive a moment later)
   for(const p of PLACE){
-    p.mass = p.keep ? null : massOf(p.m);
+    p.mass = p.keep || p.fixed ? null : massOf(p.m);
     if(p.solid === false) continue;
     const f = Array.isArray(p.solid) ? p.solid : A[p.m]; if(!f) continue;
     if(p.mass){ p.foot = { w: f[0], d: f[1] }; moveFoot(p, p.x, p.z, p.ry); }
@@ -737,7 +753,7 @@ export function buildOffice(ctx){
     glassIn: { x: RECEPTION.x0 + 1.2, z: (GLASS.z0 + GLASS.z1) / 2, heading: -Math.PI / 2 }, // just inside the street doors, facing in (coming back from street/)
     bounds: { x0: ROOM.x0 + .1, x1: ROOM.x1 - .1, z0: .1, z1: ROOM.z1 - .1 },
     // something lying about to jump over (no more than that)
-    obstacles: [{ kind: 'bucket', x: 17.3, z: 3.0, w: .34, d: .34, h: .3 }],
+    obstacles: OBSTACLES,
     fax, copiers, panels, fixtures: FIX, solid: block, wallMat: M.wall, wallH: H, monitors: PLACE.filter(p => p.m === 'computer_monitor'), counter: { x0: -1.45, x1: 1.5, z0: 4.2, top: 1.09 },
     knockables, brochure, glassDoors, whiteboard: () => keepers.whiteboard && keepers.whiteboard[0], fillWhiteboard, littleDoor, glow, galleryGroup, galleryRuns, galleryAmount, inGallery, merge,
     windowAt, sky,
