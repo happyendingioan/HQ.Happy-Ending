@@ -419,7 +419,7 @@
         <button id="soloBtn">Just me, no call</button>
       </div>
       <div id="joinErr"></div>
-      <div class="note">The first person in opens the room. After that, everyone inside votes on each new person, and half or more of them have to say yes. Best in Chrome or Edge, for groups of up to about 6.</div>
+      <div class="note">The first person in opens the room. After that, new people knock, and anyone inside can let them in. Best in Chrome or Edge, for groups of up to about 6.</div>
     </div>
     <div id="waitBox" hidden>
       <video id="waitVid" muted playsinline autoplay></video>
@@ -1813,9 +1813,10 @@ function updateCount(){
 /* =========================================================================
    NETWORKING (PeerJS mesh: everyone connects directly to everyone)
    - One person per room holds a "lobby" id and tells newcomers who's inside.
-   - Newcomers knock on everyone inside. Everyone inside votes; it takes a yes
-     from every one of them. A single no turns the knocker away.
-   - People inside only accept video calls from people who were voted in.
+   - Newcomers knock on everyone inside. Anyone inside can let them in: the first
+     "Let in" lets them in for everyone. They're only turned away if everyone
+     inside says "Not this time" (with one person inside, that's just them).
+   - People inside only accept video calls from people who were let in.
    ========================================================================= */
 const lobbyId = () => CFG.appPrefix + slug(room) + '-lobby';
 function broadcast(msg){ for(const p of people.values()) if(p.conn && p.conn.open) try{ p.conn.send(msg); }catch(e){ console.warn('send failed', e); } }
@@ -1951,12 +1952,13 @@ function onMemberVote(from, d){
 function tally(v){
   if(!pending.has(v.id)) return;
   for(const id of [...v.voters]) if(id !== me.id && !people.has(id)) v.voters.delete(id);
-  // Half or more of the people inside must say yes. Decided as soon as it's certain either way.
-  const n = v.voters.size, need = Math.ceil(n / 2);
+  // One "Let in" from anyone inside lets them in for everyone. Turned away only if everyone inside says no (so two
+  // people answering at once can't end up disagreeing: a yes always wins).
+  const n = v.voters.size;
   const yes = [...v.voters].filter(id => v.votes.get(id) === true).length, no = [...v.voters].filter(id => v.votes.get(id) === false).length;
-  if(yes >= need) return endVote(v.id, true);
-  if(no > n - need) return endVote(v.id, false);
-  updateVoteCard(v, yes, need);
+  if(yes >= 1) return endVote(v.id, true);
+  if(no >= n) return endVote(v.id, false);
+  updateVoteCard(v, no);
 }
 function endVote(id, admitted){
   const v = pending.get(id); if(!v) return;
@@ -1992,11 +1994,11 @@ function knockTitle(){
   document.title = `🔔 ${first.name} wants to join · ${baseTitle}`;
 }
 document.addEventListener('visibilitychange', knockTitle);
-function updateVoteCard(v, yes, need){
+function updateVoteCard(v, no){
   if(!v.card) return;
   const total = v.voters.size;
-  v.sub.textContent = total === 1 ? 'You decide.' : `They need ${need} yes vote${need > 1 ? 's' : ''} (half the room). ${yes} so far.`;
-  if(v.votes.has(me.id)){ v.row.innerHTML = ''; const w = document.createElement('div'); w.className = 'sub'; w.textContent = `You said ${v.votes.get(me.id) ? 'yes' : 'no'}. Waiting for the others…`; v.row.append(w); }
+  v.sub.textContent = total === 1 ? 'You decide.' : 'Anyone inside can let them in.' + (no ? ` ${no} said not this time.` : '');
+  if(v.votes.has(me.id)){ v.row.innerHTML = ''; const w = document.createElement('div'); w.className = 'sub'; w.textContent = 'You said not this time. Someone else can still let them in.'; v.row.append(w); }
 }
 
 /* ----- newcomer: knocking ----- */
@@ -2007,7 +2009,7 @@ function knock(list, names = []){
     const admittedBy = new Set(), yesVotes = new Set(), conns = new Map(), buffered = [];
     let done = false, ok = false;
     const who = names.length === 1 ? names[0] : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : '';
-    const status = () => { const need = Math.ceil(targets.size / 2); setWait(`Knocking on ${window.cubicleName || roomLabel(room)}…`, targets.size === 1 ? `Waiting for ${who || 'the person inside'} to let you in.` : `${who ? who + ' are inside. ' : ''}Half the room has to let you in: ${yesVotes.size} of ${need} yes so far.`); };
+    const status = () => { setWait(`Knocking on ${window.cubicleName || roomLabel(room)}…`, targets.size === 1 ? `Waiting for ${who || 'the person inside'} to let you in.` : `${who ? who + ' are inside. ' : ''}Waiting for someone to let you in${yesVotes.size ? '… they have, coming in' : '.'}`); };
     knockConns = conns;
     const finish = (success, msg) => {
       if(done) return; knockConns = null; done = true; ok = success; clearTimeout(timer); cancelKnock = null;
@@ -2029,8 +2031,8 @@ function knock(list, names = []){
       c.on('data', d => {
         if(!d || typeof d !== 'object') return;
         if(done){ if(ok) onData(id, d); return; }
-        if(d.t === 'vote'){ d.yes ? yesVotes.add(id) : yesVotes.delete(id); status(); } // a single no doesn't decide it
-        else if(d.t === 'rejected') finish(false, 'Sorry, the room said no this time.');
+        if(d.t === 'vote'){ d.yes ? yesVotes.add(id) : yesVotes.delete(id); status(); } // (a no from one person doesn't decide it)
+        else if(d.t === 'rejected') finish(false, 'Sorry, they said not this time.');
         else if(d.t === 'admitted'){ admittedBy.add(id); yesVotes.add(id); status(); if(admittedBy.size === targets.size) finish(true); }
         else buffered.push([id, d]);
       });

@@ -10,8 +10,9 @@ PUT IT ONLINE FOR COLLEAGUES
   Drag this whole "upbyere" folder onto https://app.netlify.com/drop (free).
   Share the address it gives you with #your-room-name on the end, e.g.
   https://something.netlify.app/#friday-social
-  The first person in opens the room. Everyone after that knocks, and everyone inside votes:
-  half or more saying yes lets them in; otherwise they stay in the hallway and can knock again.
+  The first person in opens the room. Everyone after that knocks, and anyone inside can let them in: the first
+  "Let in" lets them in for everyone. They're only turned away if everyone inside says "Not this time" (with one
+  person inside, that's just them); then they stay in the hallway and can knock again.
 
 THE HALLWAY (landing page)
   Everyone arrives in a 3D hallway (hall.js). Move the mouse to look around (drag on phones), type your name on
